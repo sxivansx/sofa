@@ -171,7 +171,7 @@ function place() {
   const down = Math.min(Math.max(0, track.scrollHeight - room), Math.max(0, row.offsetTop - (focus.row ? 2 * rem : 0)));
   track.style.transform = `translateY(${-down}px)`;
   showArt(grid[focus.row].items[c]);
-  $('#pair').classList.toggle('on', pairing || !S.phones);
+  $('#pair').classList.toggle('on', pairing || !S.paired);
 }
 function homeKey(k) {
   if (pairing) { pairing = false; place(); return; }
@@ -304,7 +304,7 @@ function tick() {
     const h = d.getHours();
     const hi = h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
     $('#greeting').textContent = S.name ? `${hi}, ${S.name}` : hi;
-    const idle = S.idle_minutes && S.phones && S.screen.at === 'home' && Date.now() - lastKey > S.idle_minutes * 60000;
+    const idle = S.idle_minutes && S.paired && S.screen.at === 'home' && Date.now() - lastKey > S.idle_minutes * 60000;
     if (idle && !ambient) { ambient = true; render(); nextPhoto(); }
   }
 }

@@ -15,7 +15,7 @@ let codes = [store.get('host'), location.hash.slice(1), store.get('guest')].filt
 let token = null;
 if (location.hash) history.replaceState(null, '', '/');
 
-let S = null, ws = null, wait = 500;
+let S = null, ws = null, wait = 500, retry = 0;
 const send = (m) => {
   if (ws && ws.readyState === 1) { ws.send(JSON.stringify(m)); return true; }
   toast('Not connected to the TV');
@@ -41,11 +41,15 @@ function connect() {
   ws.onclose = () => {
     if (denied) return;
     gate("Can't reach the TV. Check that it's on and this phone is on the same Wi-Fi.");
-    setTimeout(connect, wait);
+    clearTimeout(retry); retry = setTimeout(connect, wait);
     wait = Math.min(wait * 2, 5000);
   };
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) wait = 500; });
+// Phones drop the connection when they lock, so pick it up again at once.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !ws || ws.readyState < 2 || !token) return;
+  clearTimeout(retry); wait = 500; connect();
+});
 addEventListener('hashchange', () => location.hash && location.reload());
 function gate(text) { $('#gate-text').textContent = text; $('#gate').hidden = false; $('#app').hidden = true; }
 

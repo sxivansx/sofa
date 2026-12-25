@@ -47,6 +47,8 @@ pub struct Config {
     pub browser_args: Vec<String>,
     pub media_dirs: Vec<PathBuf>,
     pub photo_dir: Option<PathBuf>,
+    /// A phone has connected as host before, so the TV can stop asking for one.
+    pub paired: bool,
     pub host_token: String,
     pub guest_token: String,
     pub apps: Vec<App>,
@@ -73,6 +75,7 @@ impl Default for Config {
             browser_args: vec![],
             media_dirs: dirs::video_dir().into_iter().collect(),
             photo_dir: None,
+            paired: false,
             host_token: token(),
             guest_token: token(),
             apps: vec![

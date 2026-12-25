@@ -134,9 +134,10 @@ async fn serve(mut ws: WebSocket, hub: Arc<Hub>, from: SocketAddr) {
     if !say(&mut ws, hub.view(role)).await {
         return;
     }
-    if role != Role::Tv {
-        hub.phones(1);
-    } else if let Some(t) = hub.missed_toast()
+    if role == Role::Host {
+        hub.paired();
+    } else if role == Role::Tv
+        && let Some(t) = hub.missed_toast()
         && !say(&mut ws, t).await
     {
         return;
@@ -176,8 +177,5 @@ async fn serve(mut ws: WebSocket, hub: Arc<Hub>, from: SocketAddr) {
             }
             _ = ping.tick() => if ws.send(Message::Ping(Default::default())).await.is_err() { break },
         }
-    }
-    if role != Role::Tv {
-        hub.phones(-1);
     }
 }

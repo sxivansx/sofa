@@ -136,7 +136,6 @@ struct State {
     progress: Option<(f64, f64, bool)>,
     /// Unix seconds.
     sleep_at: Option<u64>,
-    phones: usize,
     /// The TV page reloads when an app closes, which is when most messages are
     /// sent, so it can ask for the last one again.
     last_toast: Option<(Instant, String)>,
@@ -186,7 +185,6 @@ impl Hub {
             resume,
             progress: None,
             sleep_at: None,
-            phones: 0,
             last_toast: None,
         };
         Self {
@@ -229,11 +227,11 @@ impl Hub {
         self.state.lock().unwrap().photos.get(n).cloned()
     }
 
-    pub fn phones(&self, change: isize) {
-        let mut s = self.state.lock().unwrap();
-        s.phones = s.phones.saturating_add_signed(change);
-        drop(s);
-        self.changed();
+    /// Remember that the owner's phone has connected.
+    pub fn paired(&self) {
+        if !self.config().paired {
+            self.edit_config(|c| c.paired = true);
+        }
     }
 
     fn changed(&self) {
@@ -302,7 +300,7 @@ impl Hub {
         let guest = format!("{}/#{}", self.base, s.config.guest_token);
         if role == Role::Tv {
             v["photos"] = json!(s.photos.len());
-            v["phones"] = json!(s.phones);
+            v["paired"] = json!(s.config.paired);
             v["address"] = json!(self.base);
             v["host_qr"] = json!(qr(&format!("{}/#{}", self.base, s.config.host_token)));
             v["guest_qr"] = json!(qr(&guest));
