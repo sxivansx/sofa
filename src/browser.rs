@@ -260,7 +260,40 @@ impl Browser {
         }
         b.cdp.call(None, "Target.setDiscoverTargets", json!({"discover": true})).await?;
         b.go_home().await?;
+        if !headless {
+            b.fill_screen().await;
+        }
         Ok((b, events))
+    }
+
+    /// `--kiosk` depends on the desktop agreeing, and a bare Linux session doesn't.
+    /// Ask again, and failing that make the window as big as the screen.
+    async fn fill_screen(&self) {
+        const FILLS: &str = "innerWidth >= screen.width && innerHeight >= screen.height";
+        let Some(page) = self.pages.first() else { return };
+        let window = self.cdp.call(None, "Browser.getWindowForTarget", json!({"targetId": page.target})).await;
+        let Ok(id) = window.map(|w| w["windowId"].clone()) else { return };
+        let size = self.eval("[screen.width, screen.height]").await.unwrap_or_default();
+        let tries = [
+            json!({}),
+            json!({"windowState": "fullscreen"}),
+            json!({"windowState": "normal"}),
+            json!({"left": 0, "top": 0, "width": size[0], "height": size[1]}),
+        ];
+        for bounds in tries {
+            if bounds != json!({}) {
+                let p = json!({"windowId": id, "bounds": bounds});
+                let _ = self.cdp.call(None, "Browser.setWindowBounds", p).await;
+            }
+            // Desktops animate this, so give each try a moment.
+            for _ in 0..15 {
+                if self.eval(FILLS).await.is_ok_and(|v| v == true) {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+        eprintln!("browser: couldn't fill the screen. On Linux, Adda needs a desktop or window manager");
     }
 
     async fn attach(&mut self, target: &str) -> Result<()> {
