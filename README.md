@@ -41,6 +41,8 @@ Most are on the phone. The rest are in the file that `adda config` prints:
 
 ## Good to know
 
+- On Linux it needs a desktop, or at least a window manager, to go full screen.
+- The first start asks to accept incoming connections on macOS and Windows. The phone can't connect without it.
 - Anyone with the host code can control the TV. Traffic is plain HTTP, so use it on a home network you trust.
 - YouTube's TV interface opens because Adda tells YouTube it is a TV. YouTube could stop that at any time. The queue uses the official embedded player and doesn't depend on it.
 - Streaming services decide what quality a PC browser gets, and it is often lower than on a real TV.
