@@ -125,8 +125,15 @@ function still(id) {
 
 let grid = [], drawn = '';
 function drawHome() {
+  // Rows and queue items come and go, so follow the thing in focus, not its position.
+  const was = grid[focus.row], item = was && was.items[col()];
   grid = rows();
-  focus.row = Math.min(focus.row, grid.length - 1);
+  const same = was ? grid.findIndex((r) => r.key === was.key) : -1;
+  focus.row = same >= 0 ? same : Math.min(focus.row, grid.length - 1);
+  if (same >= 0 && item.go) {
+    const i = grid[same].items.findIndex((x) => JSON.stringify(x.go) === JSON.stringify(item.go));
+    if (i >= 0) focus.cols[was.key] = i;
+  }
   const sig = JSON.stringify(grid);
   if (sig !== drawn) {
     drawn = sig;
