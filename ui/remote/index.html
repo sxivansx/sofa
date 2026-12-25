@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#121211">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Adda</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/remote.css">
+</head>
+<body>
+<div id="gate"><h1>Adda</h1><p id="gate-text">Connecting to the TV</p></div>
+
+<div id="app" hidden>
+  <header><p id="status"></p></header>
+
+  <section id="tab-remote">
+    <div id="surface">
+      <div id="dpad">
+        <button data-k="up" aria-label="Up"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
+        <button data-k="left" aria-label="Left"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+        <button data-k="ok">OK</button>
+        <button data-k="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+        <button data-k="down" aria-label="Down"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+      </div>
+      <div id="pad" hidden><p>Slide to move, tap to click, two fingers to scroll</p></div>
+    </div>
+    <div class="keys">
+      <button data-k="back"><svg viewBox="0 0 24 24"><path d="M9 6 4 11l5 5M4 11h10a5 5 0 0 1 0 10h-2"/></svg>Back</button>
+      <button id="go-home"><svg viewBox="0 0 24 24"><path d="m4 11 8-7 8 7v9h-5v-6H9v6H4z"/></svg>Home</button>
+      <button data-k="play"><svg viewBox="0 0 24 24"><path d="M5 5v14l8-7zM16 5v14M20 5v14"/></svg>Play</button>
+    </div>
+    <div class="keys">
+      <button data-v="down"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>Quieter</button>
+      <button data-v="mute"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10zM17 10l4 4M21 10l-4 4"/></svg>Mute</button>
+      <button data-v="up"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>Louder</button>
+    </div>
+    <div class="keys two">
+      <button id="mode">Use trackpad</button>
+      <button id="type">Type</button>
+    </div>
+    <form id="typing" hidden><input id="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Goes straight to the TV" aria-label="Type on the TV"><button>Enter</button></form>
+  </section>
+
+  <section id="tab-apps" hidden>
+    <form id="link"><input inputmode="url" autocapitalize="off" autocomplete="off" placeholder="Paste a link to open on the TV" aria-label="Link to open"><button>Open</button></form>
+    <div id="apps"></div>
+    <h2 id="videos-title">On the computer</h2>
+    <ul id="videos"></ul>
+  </section>
+
+  <section id="tab-queue" hidden>
+    <form id="name-form" hidden><input id="my-name" maxlength="24" placeholder="Your name" aria-label="Your name"></form>
+    <form id="add"><input inputmode="url" autocapitalize="off" autocomplete="off" placeholder="Paste a YouTube link" aria-label="YouTube link"><button>Add</button></form>
+    <div id="now"></div>
+    <div class="keys two host"><button id="play-queue">Show on TV</button><button id="next">Skip</button></div>
+    <h2>Up next</h2>
+    <ul id="queue"></ul>
+  </section>
+
+  <section id="tab-more" hidden>
+    <h2>Sleep timer</h2>
+    <div class="keys four" id="sleep"><button data-m="15">15 min</button><button data-m="30">30 min</button><button data-m="60">1 hour</button><button data-m="0">Off</button></div>
+    <p id="sleep-text" class="hint"></p>
+    <h2>Make it yours</h2>
+    <form id="settings">
+      <label>What should the TV call you?<input name="name" maxlength="24"></label>
+      <label>Accent colour<input name="accent" type="color"></label>
+      <label>Show the clock after this many idle minutes<input name="idle" type="number" min="0" max="240" inputmode="numeric"></label>
+      <button>Save</button>
+    </form>
+    <h2>Home screen apps</h2>
+    <ul id="edit-apps"></ul>
+    <form id="add-app"><input name="name" maxlength="24" placeholder="Name" aria-label="App name"><input name="url" inputmode="url" autocapitalize="off" placeholder="Web address" aria-label="App address"><button>Add app</button></form>
+    <h2>Guests</h2>
+    <p class="hint">Guests can only add to the queue. A new code signs out everyone who has the old one.</p>
+    <button class="wide" id="new-code">Make a new guest code</button>
+    <h2>Videos</h2>
+    <button class="wide" id="rescan">Look for new videos and photos</button>
+  </section>
+
+  <nav>
+    <button data-tab="remote" class="on"><svg viewBox="0 0 24 24"><rect x="7" y="2.500" width="10" height="19" rx="3"/><circle cx="12" cy="8" r="2"/><path d="M12 14v3"/></svg>Remote</button>
+    <button data-tab="apps"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>Watch</button>
+    <button data-tab="queue"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7M17 13v7l5-3.500z"/></svg>Queue</button>
+    <button data-tab="more"><svg viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.500"/><circle cx="8" cy="16" r="2.500"/></svg>Settings</button>
+  </nav>
+</div>
+<div id="toast" role="status"></div>
+<script src="/remote.js"></script>
+</body>
+</html>
