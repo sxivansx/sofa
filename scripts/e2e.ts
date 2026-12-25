@@ -164,6 +164,7 @@ try {
   me.key("play"); await check("pauses", () => run(tv, "player.paused"));
   await shot(tv, "tv-video");
   me.key("back"); await check("back leaves the video and remembers the spot", async () => (await at()) === "home" && me.state.videos[0].at > 19);
+  await check("a new row doesn't move the focus", async () => (await run(tv, "document.querySelectorAll('.row').length")) === 4 && (await on()) === "YouTube");
   await check("offers to carry on", () => run(tv, "document.querySelector('.row h3').textContent === 'Keep watching'"));
   me.send({ t: "play_video", id: film.id }); await check("resumes where it stopped", async () => (await run(tv, "player.currentTime")) > 19);
   me.send({ t: "home" });
