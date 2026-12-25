@@ -104,7 +104,7 @@ try {
   await run(tv, "document.fonts.ready.then(()=>1)");
   await shot(tv, "tv-pairing");
 
-  const me = phone(HOST);
+  let me = phone(HOST);
   await check("phone connects as host", () => me.state?.role === "host");
   await check("the pairing panel goes away", () => run(tv, "!document.querySelector('#pair').classList.contains('on')"));
   if (!online) {
@@ -186,7 +186,7 @@ try {
   await check("remote fits the phone", fits); await shot(ph, "phone-remote");
   const tap = async (sel: string) => { const [x, y] = await run(ph, `(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, ph); };
   me.key("back"); await until(async () => (await on()).startsWith("Goa"));
-  await tap("[data-k=down]"); await check("tapping the phone moves the TV once", async () => (await on()) === "YouTube");
+  await tap("[data-k=down]"); await check("tapping the phone moves the TV once", async () => (await on()) === "YouTube"); if (failed) console.log("     focus:", await on(), await run(tv, "JSON.stringify([focus, pairing, ambient, S.screen])"), "phone:", await run(ph, "ws.readyState+' '+$('#toast').textContent"));
   for (const t of ["apps", "queue", "more"]) { await tap(`[data-tab=${t}]`); await Bun.sleep(150); await check(`${t} tab fits the phone`, fits); await shot(ph, "phone-" + t); }
   await call("Page.navigate", { url: `http://127.0.0.1:${port}/#${GUEST}` }, ph);
   await check("scanning the guest code keeps the owner's remote", () => run(ph, "S && S.role === 'host' && location.hash === ''"));
@@ -214,6 +214,9 @@ try {
   await check("settings change the TV and are saved", async () => (await run(tv, "greeting.textContent")).endsWith("Shiv") && readFileSync(join(home, "config.toml"), "utf8").includes("#5fa8d3"));
   await run(tv, "lastKey = 0"); await check("the clock takes over when idle", async () => (await at()) === "ambient"); await Bun.sleep(400); await shot(tv, "tv-ambient");
   me.key("ok"); await check("any key wakes it without pressing anything", async () => (await at()) === "home" && me.state.screen.at === "home");
+  me.ws.close(); await Bun.sleep(300);
+  await check("a phone that locks doesn't bring the code back", () => run(tv, "!document.querySelector('#pair').classList.contains('on')"));
+  me = phone(HOST); await until(() => me.state);
   me.send({ t: "new_guest_code" }); await check("a new code signs guests out", () => pal.denied); await check("and leaves the host connected", () => me.ws.readyState === 1 && me.state);
 
   // Kill the browser's page the way a crash would.
