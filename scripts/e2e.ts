@@ -100,6 +100,7 @@ try {
   const on = () => run(tv, "document.querySelector('.tile.on')?.innerText || document.querySelector('.tile.on .face')?.innerText");
 
   await check("TV shows the home screen", async () => (await at()) === "home" && (await run(tv, "document.querySelectorAll('.tile').length")) >= 5);
+  if (process.env.WINDOW) await check("the window fills the screen", () => run(tv, "innerWidth === screen.width && innerHeight === screen.height && screen.width === 1920"), 12000);
   await check("TV asks for a phone when none is connected", () => run(tv, "document.querySelector('#pair').classList.contains('on') && !!document.querySelector('#host-qr svg')"));
   await run(tv, "document.fonts.ready.then(()=>1)");
   await shot(tv, "tv-pairing");
