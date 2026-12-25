@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Adda</title>
+<link rel="stylesheet" href="/tv.css">
+</head>
+<body data-screen="home">
+<main id="home">
+  <div id="art"><div></div><div></div></div>
+  <header><p id="greeting"></p><time class="clock"></time></header>
+  <div id="hero"><h1 id="title"></h1><p id="about"></p></div>
+  <div id="rows"></div>
+  <aside id="pair">
+    <div class="qr" id="host-qr"></div>
+    <div>
+      <h2>Your phone is the remote</h2>
+      <p>Scan this on the same Wi-Fi. It opens in your browser, so there's nothing to install.</p>
+      <p id="address"></p>
+    </div>
+  </aside>
+</main>
+
+<main id="queue">
+  <div id="yt"></div>
+  <div id="empty">
+    <div class="qr guest-qr"></div>
+    <div>
+      <h1>Pass the aux</h1>
+      <p>Anyone here can scan this and add a YouTube video. It starts as soon as the first one lands.</p>
+    </div>
+  </div>
+  <section class="info">
+    <div class="titles">
+      <h2 id="now-title"></h2>
+      <p id="now-by"></p>
+      <div class="bar"><i></i></div>
+      <p id="up-next"></p>
+    </div>
+    <div class="qr guest-qr"></div>
+  </section>
+</main>
+
+<main id="video">
+  <video id="player"></video>
+  <section class="info">
+    <div class="titles">
+      <h2 id="video-title"></h2>
+      <div class="bar"><i></i></div>
+      <p id="video-time"></p>
+    </div>
+  </section>
+</main>
+
+<main id="ambient">
+  <img alt=""><img alt="">
+  <div id="ambient-clock"><time class="clock"></time><p id="date"></p></div>
+</main>
+<main id="sleep"></main>
+
+<div id="toast" role="status"></div>
+<div id="offline">Reconnecting to Adda</div>
+<script src="/tv.js"></script>
+</body>
+</html>
