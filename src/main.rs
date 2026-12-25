@@ -1,0 +1,106 @@
+mod autostart;
+mod browser;
+mod cdp;
+mod config;
+mod hub;
+mod media;
+mod server;
+mod volume;
+mod youtube;
+
+use anyhow::{Context, Result, bail};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::sync::Arc;
+
+const HELP: &str = "adda: turn a computer and a screen into a TV, with your phone as the remote
+
+  adda                  start the TV
+  adda autostart on     open Adda when this computer logs in
+  adda autostart off    stop doing that
+  adda config           print where the settings file is
+
+  --headless            run without a window, for tests";
+
+/// The address phones can reach. Nothing is sent: this only asks the system
+/// which network card it would use.
+fn lan_ip() -> IpAddr {
+    let ask = || -> std::io::Result<IpAddr> {
+        let s = UdpSocket::bind("0.0.0.0:0")?;
+        s.connect("192.0.2.1:9")?;
+        Ok(s.local_addr()?.ip())
+    };
+    ask().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST))
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let headless = match args[..] {
+        [] => false,
+        ["--headless"] => true,
+        ["autostart", "on"] => {
+            println!("Adda will open at login ({})", autostart::set(true)?);
+            return Ok(());
+        }
+        ["autostart", "off"] => {
+            autostart::set(false)?;
+            println!("Adda won't open at login any more");
+            return Ok(());
+        }
+        ["config"] => {
+            println!("{}", config::home().join("config.toml").display());
+            return Ok(());
+        }
+        ["help" | "--help" | "-h"] => {
+            println!("{HELP}");
+            return Ok(());
+        }
+        _ => bail!("{HELP}"),
+    };
+
+    let dir = config::home();
+    let cfg = config::load(&dir)?;
+    let exe = browser::find(cfg.browser.as_deref())?;
+    let port = cfg.port;
+    let listener = tokio::net::TcpListener::bind((cfg.listen, port))
+        .await
+        .with_context(|| format!("port {port} is taken. Is Adda already running?"))?;
+    let base = format!("http://{}:{port}", lan_ip());
+    let (tx, rx) = tokio::sync::mpsc::channel(256);
+    let hub = Arc::new(hub::Hub::new(dir, cfg, base.clone(), tx, headless));
+    println!("Adda is on. Scan the code on the TV, or see it at {base}");
+
+    let app = server::router(hub.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    let web = tokio::spawn(async move { axum::serve(listener, app).await });
+    tokio::spawn({
+        let hub = hub.clone();
+        async move { hub.rescan().await }
+    });
+    tokio::spawn(hub.clone().watch_sleep_timer());
+
+    tokio::spawn({
+        let hub = hub.clone();
+        async move {
+            asked_to_stop().await;
+            hub.quit().await;
+        }
+    });
+
+    tokio::select! {
+        r = browser::run(hub, rx, exe, headless) => r,
+        r = web => r?.context("the web server stopped"),
+    }
+}
+
+async fn asked_to_stop() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut term) = signal(SignalKind::terminate()) {
+            tokio::select! { _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
+}
