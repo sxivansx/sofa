@@ -157,7 +157,7 @@ try {
   await check("takes a still from each video", () => run(tv, "!!document.querySelector('.face.pic')"));
   me.key("down"); me.key("down"); await check("the artwork follows the focus", async () => (await run(tv, "title.textContent")) === "Goa Trip 2024" && run(tv, "document.querySelector('#art .on').style.backgroundImage.includes('data:')"));
   await Bun.sleep(600); await shot(tv, "tv-home-video");
-  me.key("up"); me.key("up");
+  me.key("up"); me.key("up"); await check("up goes back to the apps", async () => (await on()) === "YouTube");
   me.send({ t: "play_video", id: film.id });
   await check("plays a local video", async () => (await at()) === "video" && (await run(tv, "player.currentTime")) > 0.3);
   me.key("right"); me.key("right"); await check("skips ahead", async () => (await run(tv, "player.currentTime")) > 19);
