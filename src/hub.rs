@@ -1,0 +1,696 @@
+//! What the TV is doing now, and everything a phone may ask of it.
+use crate::browser::{Cmd, Key};
+use crate::config::{self, App, Config, Nav};
+use crate::media::{self, Video};
+use crate::volume::{self, Volume};
+use crate::youtube;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::{broadcast, mpsc};
+
+const MAX_QUEUE: usize = 60;
+const MAX_PER_GUEST: usize = 5;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Role {
+    /// Adda's own page on the TV.
+    Tv,
+    /// The owner's phone: may do everything.
+    Host,
+    /// A visitor's phone: may only add to the queue.
+    Guest,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase", tag = "at")]
+pub enum Screen {
+    Home,
+    App { name: String },
+    Queue,
+    Video { id: String },
+    Sleep,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Item {
+    pub id: u64,
+    pub video: String,
+    pub title: String,
+    pub by: String,
+}
+
+/// Everything a page may send. Unknown or badly formed messages are dropped.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum Msg {
+    Key {
+        k: String,
+    },
+    Text {
+        s: String,
+    },
+    Backspace,
+    Move {
+        x: f64,
+        y: f64,
+    },
+    Click,
+    Scroll {
+        y: f64,
+    },
+    Home,
+    Volume {
+        v: String,
+    },
+    OpenApp {
+        id: String,
+    },
+    /// A pasted link: a YouTube link plays now, anything else opens as a page.
+    OpenLink {
+        url: String,
+    },
+    Add {
+        url: String,
+        by: String,
+    },
+    Remove {
+        id: u64,
+    },
+    PlayItem {
+        id: u64,
+    },
+    Next,
+    PlayQueue,
+    PlayVideo {
+        id: String,
+    },
+    Sleep {
+        minutes: u32,
+    },
+    Settings {
+        name: String,
+        accent: String,
+        idle_minutes: u32,
+    },
+    AddApp {
+        name: String,
+        url: String,
+    },
+    RemoveApp {
+        id: String,
+    },
+    MoveApp {
+        id: String,
+        up: bool,
+    },
+    NewGuestCode,
+    Rescan,
+    // Only from the TV page.
+    Progress {
+        id: String,
+        at: f64,
+        length: f64,
+        playing: bool,
+    },
+    Ended {
+        id: u64,
+    },
+    Failed {
+        id: u64,
+    },
+}
+
+struct State {
+    config: Config,
+    screen: Screen,
+    now: Option<Item>,
+    queue: VecDeque<Item>,
+    next_id: u64,
+    videos: Vec<Video>,
+    photos: Vec<PathBuf>,
+    resume: HashMap<String, (f64, f64)>,
+    progress: Option<(f64, f64, bool)>,
+    /// Unix seconds.
+    sleep_at: Option<u64>,
+    phones: usize,
+    /// The TV page reloads when an app closes, which is when most messages are
+    /// sent, so it can ask for the last one again.
+    last_toast: Option<(Instant, String)>,
+}
+
+pub struct Hub {
+    pub dir: PathBuf,
+    pub tv_token: String,
+    pub base: String,
+    state: Mutex<State>,
+    browser: mpsc::Sender<Cmd>,
+    /// `None` means the state changed; a value is a one-off message for the TV.
+    pub events: broadcast::Sender<Option<Value>>,
+    quiet: bool,
+}
+
+fn unix() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
+fn clip(s: &str, n: usize) -> String {
+    s.trim().chars().filter(|c| !c.is_control()).take(n).collect()
+}
+
+fn qr(text: &str) -> String {
+    use qrcode::render::svg;
+    qrcode::QrCode::new(text)
+        .map(|c| c.render::<svg::Color>().min_dimensions(240, 240).quiet_zone(false).build())
+        .unwrap_or_default()
+}
+
+impl Hub {
+    /// `quiet` leaves the computer's volume alone, for tests.
+    pub fn new(dir: PathBuf, config: Config, base: String, browser: mpsc::Sender<Cmd>, quiet: bool) -> Self {
+        let resume = std::fs::read(dir.join("resume.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let state = State {
+            config,
+            screen: Screen::Home,
+            now: None,
+            queue: VecDeque::new(),
+            next_id: 1,
+            videos: vec![],
+            photos: vec![],
+            resume,
+            progress: None,
+            sleep_at: None,
+            phones: 0,
+            last_toast: None,
+        };
+        Self {
+            dir,
+            tv_token: config::token(),
+            base,
+            state: Mutex::new(state),
+            browser,
+            events: broadcast::channel(64).0,
+            quiet,
+        }
+    }
+
+    pub fn config(&self) -> Config {
+        self.state.lock().unwrap().config.clone()
+    }
+
+    pub fn tv_url(&self) -> String {
+        format!("http://127.0.0.1:{}/tv#{}", self.config().port, self.tv_token)
+    }
+
+    pub fn role(&self, token: &str) -> Option<Role> {
+        let s = self.state.lock().unwrap();
+        if token == self.tv_token {
+            Some(Role::Tv)
+        } else if token == s.config.host_token {
+            Some(Role::Host)
+        } else if token == s.config.guest_token {
+            Some(Role::Guest)
+        } else {
+            None
+        }
+    }
+
+    pub fn video_path(&self, id: &str) -> Option<PathBuf> {
+        self.state.lock().unwrap().videos.iter().find(|v| v.id == id).map(|v| v.path.clone())
+    }
+
+    pub fn photo_path(&self, n: usize) -> Option<PathBuf> {
+        self.state.lock().unwrap().photos.get(n).cloned()
+    }
+
+    pub fn phones(&self, change: isize) {
+        let mut s = self.state.lock().unwrap();
+        s.phones = s.phones.saturating_add_signed(change);
+        drop(s);
+        self.changed();
+    }
+
+    fn changed(&self) {
+        let _ = self.events.send(None);
+    }
+
+    pub fn missed_toast(&self) -> Option<Value> {
+        let s = self.state.lock().unwrap();
+        let (at, text) = s.last_toast.as_ref()?;
+        (at.elapsed() < Duration::from_secs(4)).then(|| json!({"ev": "toast", "text": text}))
+    }
+
+    pub fn toast(&self, text: &str) {
+        self.state.lock().unwrap().last_toast = Some((Instant::now(), text.into()));
+        let _ = self.events.send(Some(json!({"ev": "toast", "text": text})));
+    }
+
+    /// The browser is back on Adda's own page without being asked.
+    pub fn left_app(&self) {
+        let mut s = self.state.lock().unwrap();
+        if matches!(s.screen, Screen::App { .. }) {
+            s.screen = Screen::Home;
+        }
+        drop(s);
+        self.changed();
+    }
+
+    pub async fn rescan(&self) {
+        let (cfg, resume) = {
+            let s = self.state.lock().unwrap();
+            (s.config.clone(), s.resume.clone())
+        };
+        let found = tokio::task::spawn_blocking(move || {
+            (media::videos(&cfg.media_dirs, &resume), media::photos(cfg.photo_dir.as_deref()))
+        })
+        .await;
+        if let Ok((videos, photos)) = found {
+            let mut s = self.state.lock().unwrap();
+            s.videos = videos;
+            s.photos = photos;
+            drop(s);
+            self.changed();
+        }
+    }
+
+    /// What one page is allowed to see.
+    pub fn view(&self, role: Role) -> Value {
+        let s = self.state.lock().unwrap();
+        let mut v = json!({
+            "ev": "state",
+            "role": match role { Role::Tv => "tv", Role::Host => "host", Role::Guest => "guest" },
+            "name": s.config.name,
+            "accent": s.config.accent,
+            "now": s.now,
+            "queue": s.queue,
+        });
+        if role == Role::Guest {
+            return v;
+        }
+        v["screen"] = json!(s.screen);
+        v["apps"] = json!(s.config.apps);
+        v["videos"] = json!(s.videos);
+        v["progress"] = json!(s.progress);
+        v["sleep_at"] = json!(s.sleep_at);
+        v["idle_minutes"] = json!(s.config.idle_minutes);
+        let guest = format!("{}/#{}", self.base, s.config.guest_token);
+        if role == Role::Tv {
+            v["photos"] = json!(s.photos.len());
+            v["phones"] = json!(s.phones);
+            v["address"] = json!(self.base);
+            v["host_qr"] = json!(qr(&format!("{}/#{}", self.base, s.config.host_token)));
+            v["guest_qr"] = json!(qr(&guest));
+        } else {
+            v["guest_link"] = json!(guest);
+        }
+        v
+    }
+
+    async fn send(&self, cmd: Cmd) {
+        let _ = self.browser.send(cmd).await;
+    }
+
+    pub async fn quit(&self) {
+        self.send(Cmd::Quit).await;
+    }
+
+    async fn show(&self, screen: Screen) {
+        self.state.lock().unwrap().screen = screen;
+        self.changed();
+        self.send(Cmd::Home).await;
+    }
+
+    async fn play(&self, item: Item) {
+        {
+            let mut s = self.state.lock().unwrap();
+            s.now = Some(item);
+            s.progress = None;
+        }
+        self.show(Screen::Queue).await;
+    }
+
+    async fn next(&self) {
+        let item = self.state.lock().unwrap().queue.pop_front();
+        match item {
+            Some(i) => self.play(i).await,
+            None => {
+                {
+                    let mut s = self.state.lock().unwrap();
+                    s.now = None;
+                    s.progress = None;
+                }
+                self.changed();
+            }
+        }
+    }
+
+    fn item(&self, video: String, by: &str) -> Item {
+        let mut s = self.state.lock().unwrap();
+        let id = s.next_id;
+        s.next_id += 1;
+        Item { id, video, title: "YouTube video".into(), by: clip(by, 24) }
+    }
+
+    /// Look the title up in the background, so adding a video never waits.
+    fn fetch_title(self: &Arc<Self>, id: u64, video: String) {
+        let hub = self.clone();
+        tokio::spawn(async move {
+            let Ok(Some(title)) = tokio::task::spawn_blocking(move || youtube::title(&video)).await else { return };
+            {
+                let mut s = hub.state.lock().unwrap();
+                let State { queue, now, .. } = &mut *s;
+                if let Some(i) = queue.iter_mut().chain(now.iter_mut()).find(|i| i.id == id) {
+                    i.title = title;
+                }
+            }
+            hub.changed();
+        });
+    }
+
+    fn edit_config(&self, f: impl FnOnce(&mut Config)) {
+        let cfg = {
+            let mut s = self.state.lock().unwrap();
+            f(&mut s.config);
+            s.config.clone()
+        };
+        if let Err(e) = config::save(&self.dir, &cfg) {
+            eprintln!("can't save settings: {e:#}");
+        }
+        self.changed();
+    }
+
+    fn save_resume(&self) {
+        let data = serde_json::to_vec(&self.state.lock().unwrap().resume).unwrap_or_default();
+        if let Err(e) = config::write_private(&self.dir.join("resume.json"), &data) {
+            eprintln!("can't save watch progress: {e:#}");
+        }
+    }
+
+    /// Act on one message. An `Err` is a sentence to show the person who sent it.
+    pub async fn handle(self: &Arc<Self>, role: Role, msg: Msg) -> Result<(), String> {
+        let allowed = match role {
+            Role::Host => !matches!(msg, Msg::Progress { .. } | Msg::Ended { .. } | Msg::Failed { .. }),
+            Role::Guest => matches!(msg, Msg::Add { .. }),
+            Role::Tv => true,
+        };
+        if !allowed {
+            return Err("Only the host can do that".into());
+        }
+        match msg {
+            Msg::Key { k } => {
+                let Some(k) = Key::parse(&k) else { return Ok(()) };
+                let asleep = self.state.lock().unwrap().screen == Screen::Sleep;
+                if asleep {
+                    self.show(Screen::Home).await;
+                } else {
+                    self.send(Cmd::Key(k)).await;
+                }
+            }
+            Msg::Text { s } => self.send(Cmd::Text(clip_text(&s))).await,
+            Msg::Backspace => self.send(Cmd::Backspace).await,
+            Msg::Move { x, y } if x.is_finite() && y.is_finite() => {
+                self.send(Cmd::Move(x.clamp(-2000.0, 2000.0), y.clamp(-2000.0, 2000.0))).await
+            }
+            Msg::Move { .. } => {}
+            Msg::Click => self.send(Cmd::Click).await,
+            Msg::Scroll { y } if y.is_finite() => self.send(Cmd::Scroll(y.clamp(-3000.0, 3000.0))).await,
+            Msg::Scroll { .. } => {}
+            Msg::Home => self.show(Screen::Home).await,
+            Msg::Volume { v } => {
+                let v = match v.as_str() {
+                    "up" => Volume::Up,
+                    "down" => Volume::Down,
+                    _ => Volume::Mute,
+                };
+                if !self.quiet {
+                    let _ = tokio::task::spawn_blocking(move || volume::change(v)).await;
+                }
+            }
+            Msg::OpenApp { id } => {
+                let app = self.state.lock().unwrap().config.apps.iter().find(|a| a.id == id).cloned();
+                self.open(app.ok_or("That app isn't on the TV any more")?).await;
+            }
+            Msg::OpenLink { url } => {
+                if let Some(v) = youtube::video_id(&url) {
+                    let item = self.item(v.clone(), "");
+                    self.fetch_title(item.id, v);
+                    self.play(item).await;
+                } else {
+                    let url = config::web_url(&url).ok_or("That isn't a web link")?;
+                    let host = url.split('/').nth(2).unwrap_or("Page").trim_start_matches("www.").to_string();
+                    self.open(App {
+                        id: String::new(),
+                        name: host,
+                        url,
+                        color: String::new(),
+                        nav: Nav::Spatial,
+                        tv: false,
+                    })
+                    .await;
+                }
+            }
+            Msg::Add { url, by } => {
+                let video = youtube::video_id(&url).ok_or("Paste a YouTube link")?;
+                let by = clip(&by, 24);
+                {
+                    let s = self.state.lock().unwrap();
+                    if s.queue.len() >= MAX_QUEUE {
+                        return Err("The queue is full".into());
+                    }
+                    if s.queue.iter().any(|i| i.video == video) {
+                        return Err("That one is already in the queue".into());
+                    }
+                    if role == Role::Guest && s.queue.iter().filter(|i| i.by == by).count() >= MAX_PER_GUEST {
+                        return Err("You have 5 waiting. Let a few play first".into());
+                    }
+                }
+                let item = self.item(video.clone(), &by);
+                self.fetch_title(item.id, video);
+                self.toast(&if by.is_empty() { "Added to the queue".into() } else { format!("{by} added a video") });
+                // Start straight away only if the TV is already on the queue screen,
+                // so a guest can't interrupt what is playing.
+                let idle = {
+                    let s = self.state.lock().unwrap();
+                    s.now.is_none() && s.screen == Screen::Queue
+                };
+                if idle {
+                    self.play(item).await;
+                } else {
+                    self.state.lock().unwrap().queue.push_back(item);
+                    self.changed();
+                }
+            }
+            Msg::Remove { id } => {
+                self.state.lock().unwrap().queue.retain(|i| i.id != id);
+                self.changed();
+            }
+            Msg::PlayItem { id } => {
+                let item = {
+                    let mut s = self.state.lock().unwrap();
+                    let i = s.queue.iter().position(|i| i.id == id);
+                    i.and_then(|i| s.queue.remove(i))
+                };
+                self.play(item.ok_or("That one is gone")?).await;
+            }
+            Msg::Next => self.next().await,
+            Msg::PlayQueue => {
+                let idle = self.state.lock().unwrap().now.is_none();
+                if idle {
+                    self.next().await;
+                }
+                self.show(Screen::Queue).await;
+            }
+            Msg::PlayVideo { id } => {
+                self.video_path(&id).ok_or("That video is gone")?;
+                self.state.lock().unwrap().progress = None;
+                self.show(Screen::Video { id }).await;
+            }
+            Msg::Sleep { minutes } => {
+                self.state.lock().unwrap().sleep_at = (minutes > 0).then(|| unix() + 60 * u64::from(minutes.min(600)));
+                self.changed();
+            }
+            Msg::Settings { name, accent, idle_minutes } => {
+                if !config::is_color(&accent) {
+                    return Err("That isn't a colour".into());
+                }
+                self.edit_config(|c| {
+                    c.name = clip(&name, 24);
+                    c.accent = accent;
+                    c.idle_minutes = idle_minutes.min(240);
+                });
+            }
+            Msg::AddApp { name, url } => {
+                let (name, url) = (clip(&name, 24), config::web_url(&url).ok_or("That isn't a web link")?);
+                if name.is_empty() {
+                    return Err("Give it a name".into());
+                }
+                if self.config().apps.len() >= 40 {
+                    return Err("The home screen is full".into());
+                }
+                let colors = ["#2f5d50", "#6b4a2b", "#33506e", "#6a3340", "#4b5320", "#5a4a63"];
+                let color = colors[name.len() % colors.len()].to_string();
+                self.edit_config(|c| {
+                    c.apps.push(App { id: config::token()[..8].into(), name, url, color, nav: Nav::Spatial, tv: false })
+                });
+            }
+            Msg::RemoveApp { id } => self.edit_config(|c| c.apps.retain(|a| a.id != id)),
+            Msg::MoveApp { id, up } => self.edit_config(|c| {
+                if let Some(i) = c.apps.iter().position(|a| a.id == id) {
+                    let j = if up { i.saturating_sub(1) } else { (i + 1).min(c.apps.len() - 1) };
+                    c.apps.swap(i, j);
+                }
+            }),
+            Msg::NewGuestCode => {
+                self.edit_config(|c| c.guest_token = config::token());
+                // Every open socket checks its token again when it sees this.
+                let _ = self.events.send(Some(json!({"ev": "recheck"})));
+            }
+            Msg::Rescan => self.rescan().await,
+            Msg::Progress { id, at, length, playing } => {
+                let tidy = |n: f64| if n.is_finite() { n.max(0.0) } else { 0.0 };
+                let (at, length) = (tidy(at), tidy(length));
+                let is_file = {
+                    let mut s = self.state.lock().unwrap();
+                    s.progress = Some((at, length, playing));
+                    let is_file = s.videos.iter().any(|v| v.id == id);
+                    if is_file {
+                        // Finished, or barely started: begin from the top next time.
+                        let keep = if at < 10.0 || (length > 0.0 && at > length * 0.96) { 0.0 } else { at };
+                        s.resume.insert(id.clone(), (keep, length));
+                        if let Some(v) = s.videos.iter_mut().find(|v| v.id == id) {
+                            (v.at, v.length) = (keep, length);
+                        }
+                    }
+                    is_file
+                };
+                if is_file {
+                    self.save_resume();
+                }
+                self.changed();
+            }
+            Msg::Ended { id } | Msg::Failed { id } => {
+                // Ignore a late report about a video that was already skipped.
+                let (current, on_screen) = {
+                    let s = self.state.lock().unwrap();
+                    (s.now.as_ref().is_some_and(|n| n.id == id), s.screen == Screen::Queue)
+                };
+                if current && on_screen {
+                    if matches!(msg, Msg::Failed { .. }) {
+                        self.toast("That video can't play here, so it was skipped");
+                    }
+                    self.next().await;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn open(&self, app: App) {
+        self.state.lock().unwrap().screen = Screen::App { name: app.name.clone() };
+        self.changed();
+        self.send(Cmd::Open(app)).await;
+    }
+
+    pub async fn watch_sleep_timer(self: Arc<Self>) {
+        loop {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let due = {
+                let mut s = self.state.lock().unwrap();
+                let due = s.sleep_at.is_some_and(|t| unix() >= t);
+                if due {
+                    s.sleep_at = None;
+                }
+                due
+            };
+            if due {
+                self.show(Screen::Sleep).await;
+            }
+        }
+    }
+}
+
+/// Like `clip`, but keeps the spaces someone is typing.
+fn clip_text(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).take(300).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hub() -> (Arc<Hub>, mpsc::Receiver<Cmd>, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("adda-{}", config::token()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (tx, rx) = mpsc::channel(64);
+        (Arc::new(Hub::new(dir.clone(), Config::default(), "http://10.0.0.2:4040".into(), tx, true)), rx, dir)
+    }
+    fn add(n: usize, by: &str) -> Msg {
+        Msg::Add { url: format!("https://youtu.be/aaaaaaaaa{n:02}"), by: by.into() }
+    }
+
+    #[tokio::test]
+    async fn guests_can_only_add() {
+        let (h, mut rx, dir) = hub();
+        for m in [
+            Msg::Next,
+            Msg::Home,
+            Msg::Key { k: "ok".into() },
+            Msg::NewGuestCode,
+            Msg::OpenLink { url: "https://a.b".into() },
+            Msg::Ended { id: 1 },
+        ] {
+            assert!(h.handle(Role::Guest, m).await.is_err());
+        }
+        assert!(rx.try_recv().is_err(), "nothing reached the browser");
+        for n in 0..5 {
+            h.handle(Role::Guest, add(n, "ravi")).await.unwrap();
+        }
+        assert!(h.handle(Role::Guest, add(6, "ravi")).await.is_err(), "five each");
+        assert!(h.handle(Role::Guest, add(0, "asha")).await.is_err(), "no doubles");
+        let v = h.view(Role::Guest).to_string();
+        assert!(!v.contains(&h.config().host_token) && !v.contains("guest_link") && !v.contains("videos"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn queue_moves_on_once_per_video() {
+        let (h, _rx, dir) = hub();
+        for n in 0..3 {
+            h.handle(Role::Host, add(n, "")).await.unwrap();
+        }
+        h.handle(Role::Host, Msg::PlayQueue).await.unwrap();
+        let now = |h: &Hub| h.state.lock().unwrap().now.as_ref().map(|i| i.id);
+        assert_eq!(now(&h), Some(1));
+        h.handle(Role::Tv, Msg::Ended { id: 1 }).await.unwrap();
+        h.handle(Role::Tv, Msg::Ended { id: 1 }).await.unwrap();
+        assert_eq!(now(&h), Some(2), "a repeated report is ignored");
+        h.handle(Role::Host, Msg::Home).await.unwrap();
+        h.handle(Role::Tv, Msg::Ended { id: 2 }).await.unwrap();
+        assert_eq!(h.state.lock().unwrap().screen, Screen::Home, "never pulls the TV off another screen");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn new_guest_code_ends_the_old_one() {
+        let (h, _rx, dir) = hub();
+        let old = h.config().guest_token;
+        assert_eq!(h.role(&old), Some(Role::Guest));
+        h.handle(Role::Host, Msg::NewGuestCode).await.unwrap();
+        assert_eq!(h.role(&old), None);
+        assert_eq!(h.role(""), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn strange_messages_are_refused() {
+        for s in ["{}", "[]", r#"{"t":"nope"}"#, r#"{"t":"key"}"#, r#"{"t":"sleep","minutes":-1}"#] {
+            assert!(serde_json::from_str::<Msg>(s).is_err(), "{s}");
+        }
+    }
+}
