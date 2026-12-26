@@ -58,9 +58,7 @@ jobs:
             Windows) choco install ffmpeg -y --no-progress ;;
           esac
       - run: |
-          chmod +x got/sofa* || true
-          SOFA=$(ls -d "$PWD"/got/sofa.exe "$PWD"/got/sofa 2>/dev/null | head -1)
-          if [ "$RUNNER_OS" = Windows ]; then SOFA=$(cygpath -m "$SOFA"); fi
+          if [ "$RUNNER_OS" = Windows ]; then SOFA=$(cygpath -m "$PWD/got/sofa.exe"); else SOFA=$PWD/got/sofa; chmod +x "$SOFA"; fi
           SOFA="$SOFA" LIMIT=240 SHOTS=shots bun scripts/e2e.ts ${{ matrix.part }}
       - if: always()
         uses: actions/upload-artifact@v4

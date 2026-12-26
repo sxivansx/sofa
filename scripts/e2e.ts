@@ -228,7 +228,7 @@ try {
   const search = (code?: string) => fetch(`http://127.0.0.1:${port}/find?q=x`, { headers: code ? { "x-sofa": code } : {} }).then((r) => r.status);
   await check("searching needs a code", async () => (await search()) === 403 && (await search(GUEST)) === 200);
   me.send({ t: "home" }); await until(async () => (await at()) === "home"); for (const i of me.state.queue) me.send({ t: "remove", id: i.id }); await Bun.sleep(900);
-  await run(ph, "tab('remote')"); await run(ph, "$('#see').click()"); await check("the phone shows the TV", () => run(ph, "$('#tv-picture').naturalWidth === 960")); await shot(ph, "phone-see");
+  await run(ph, "tab('remote')"); await run(ph, "$('#see').click()"); await check("the phone shows the TV", async () => { const w = await run(tv, "innerWidth / 2"); return Math.abs((await run(ph, "$('#tv-picture').naturalWidth")) - w) <= 1; }); await shot(ph, "phone-see");
   const spot = JSON.parse(await run(tv, "(()=>{const b=[...document.querySelectorAll('.tile')].find(t=>t.innerText==='Film site').getBoundingClientRect();return JSON.stringify([(b.x+b.width/2)/innerWidth,(b.y+b.height/2)/innerHeight])})()"));
   me.send({ t: "tap", x: spot[0], y: spot[1] }); await check("tapping the picture opens what is there", async () => (await url()) === base + "/");
   me.send({ t: "say", text: "Dinner <b>is</b> ready" }); await check("a message shows on top of an app", () => run(tv, "document.getElementById('__sofa_note')?.textContent === 'Dinner <b>is</b> ready'")); await shot(tv, "tv-note");
