@@ -78,6 +78,8 @@ pub fn router(hub: Arc<Hub>) -> Router {
         .route("/photo/{n}", get(photo))
         .route("/show/{id}", get(show_picture))
         .route("/shows", get(shows))
+        .route("/installed/{id}", get(game_picture))
+        .route("/programs", get(programs))
         .route("/find", get(find))
         .route("/pair", post(pair))
         // How the app knows a TV when it tries every address on the Wi-Fi.
@@ -168,6 +170,37 @@ async fn show_picture(
         return StatusCode::NOT_FOUND.into_response();
     }
     ServeFile::new(crate::shows::picture(id)).oneshot(req).await.into_response()
+}
+
+/// A picture of an installed game. `?tile` is the smaller one, with its name on it.
+async fn game_picture(
+    State(hub): App,
+    ConnectInfo(from): ConnectInfo<SocketAddr>,
+    Path(id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    req: Request,
+) -> Response {
+    if !may_look(&hub, from, &q, &headers) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match hub.game(&id).and_then(|g| crate::installed::picture(&g, q.contains_key("tile"))) {
+        Some(p) => ServeFile::new(p).oneshot(req).await.into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// What else is installed, for the owner to add to the games.
+async fn programs(
+    State(hub): App,
+    ConnectInfo(from): ConnectInfo<SocketAddr>,
+    Query(q): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Response {
+    if !may_look(&hub, from, &q, &headers) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    axum::Json(json!(hub.programs())).into_response()
 }
 
 async fn subtitles(

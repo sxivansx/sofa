@@ -31,6 +31,8 @@ pub enum Cmd {
     /// Show Sofa's own screen, wherever the browser is now.
     Home,
     Open(App),
+    /// Get out of the way of a game.
+    Aside,
     Key(Key),
     Text(String),
     Backspace,
@@ -184,6 +186,8 @@ struct Browser {
     sound_script: Option<String>,
     sound: (u8, bool),
     pointer: (f64, f64),
+    /// The window is put away while a game is on.
+    aside: bool,
 }
 
 /// Keep a browser open until the user closes it. Crashes are restarted.
@@ -312,6 +316,7 @@ impl Browser {
             sound_script: None,
             sound: hub.cast_volume(),
             pointer: (960.0, 540.0),
+            aside: false,
         };
         for _ in 0..50 {
             let t = b.cdp.call(None, "Target.getTargets", json!({})).await?;
@@ -516,9 +521,40 @@ impl Browser {
         Ok(())
     }
 
+    async fn window(&self, state: &str) -> Result<()> {
+        let page = self.pages.first().context("no page")?;
+        let w = self.cdp.call(None, "Browser.getWindowForTarget", json!({"targetId": page.target})).await?;
+        let p = json!({"windowId": w["windowId"], "bounds": {"windowState": state}});
+        self.cdp.call(None, "Browser.setWindowBounds", p).await.map(drop)
+    }
+
+    async fn come_back(&mut self) {
+        self.aside = false;
+        let _ = self.window("normal").await;
+        let _ = self.window("fullscreen").await;
+        let _ = self.page("Page.bringToFront", json!({})).await;
+        if let Some(id) = self.child.id() {
+            crate::screens::to_front(id);
+        }
+    }
+
     async fn handle(&mut self, cmd: Cmd, hub: &Hub) -> Result<()> {
+        if self.aside {
+            match cmd {
+                Cmd::Home | Cmd::Open(_) => self.come_back().await,
+                Cmd::Shot(_) | Cmd::Volume(..) | Cmd::Quit => {}
+                // Nobody can see what these would do.
+                _ => return Ok(()),
+            }
+        }
         match cmd {
             Cmd::Quit => {}
+            Cmd::Aside => {
+                self.aside = true;
+                // A full-screen window has to become an ordinary one first.
+                self.window("normal").await?;
+                self.window("minimized").await?;
+            }
             Cmd::Home => {
                 if self.app.is_some() || self.pages.len() > 1 {
                     self.go_home().await?;

@@ -69,6 +69,8 @@ pub struct Config {
     /// Soft clicks on the TV when moving around.
     pub sounds: bool,
     pub look: Look,
+    /// Installed games the owner took off the home screen.
+    pub hidden_games: Vec<String>,
     pub autostart: crate::autostart::Autostart,
     /// A phone has connected as host before, so the TV can stop asking for one.
     pub paired: bool,
@@ -77,6 +79,8 @@ pub struct Config {
     /// Where the weather is for. Tables have to come last in this file.
     pub place: crate::weather::Place,
     pub apps: Vec<App>,
+    /// Games the owner added, for what isn't found by itself.
+    pub games: Vec<crate::installed::Picked>,
 }
 
 impl Default for Config {
@@ -106,6 +110,7 @@ impl Default for Config {
             shows: true,
             sounds: true,
             look: Look::Tv,
+            hidden_games: vec![],
             autostart: Default::default(),
             paired: false,
             host_token: token(),
@@ -119,6 +124,7 @@ impl Default for Config {
                 app("spotify", "Spotify", "https://open.spotify.com", "#1b7a40", Spatial, false),
                 app("twitch", "Twitch", "https://www.twitch.tv", "#54427f", Spatial, false),
             ],
+            games: vec![],
         }
     }
 }

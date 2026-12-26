@@ -161,6 +161,45 @@ fn message(text: &str, kind: u32) -> i32 {
     unsafe { MessageBoxW(std::ptr::null(), text.as_ptr(), title.as_ptr(), kind) }
 }
 
+/// Puts the browser in front of a game. Windows only lets a program do that
+/// right after a key press, so press one that does nothing.
+#[cfg(windows)]
+pub fn to_front(process: u32) {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn FindWindowExW(parent: *mut u8, after: *mut u8, class: *const u16, title: *const u16) -> *mut u8;
+        fn GetWindowThreadProcessId(window: *mut u8, process: *mut u32) -> u32;
+        fn IsWindowVisible(window: *mut u8) -> i32;
+        fn SetForegroundWindow(window: *mut u8) -> i32;
+        fn keybd_event(vk: u8, scan: u8, flags: u32, extra: usize);
+    }
+    let class: Vec<u16> = "Chrome_WidgetWin_1".encode_utf16().chain([0]).collect();
+    let null = std::ptr::null_mut();
+    let mut window = null;
+    // SAFETY: the class name ends in zero, and Windows checks window handles itself.
+    unsafe {
+        loop {
+            window = FindWindowExW(null, window, class.as_ptr(), std::ptr::null());
+            if window.is_null() {
+                return;
+            }
+            let mut owner = 0;
+            GetWindowThreadProcessId(window, &mut owner);
+            if owner == process && IsWindowVisible(window) != 0 {
+                break;
+            }
+        }
+        const NOTHING: u8 = 0xE8;
+        keybd_event(NOTHING, 0, 0, 0);
+        keybd_event(NOTHING, 0, 2, 0);
+        SetForegroundWindow(window);
+    }
+}
+
+/// Elsewhere, going full screen again is enough.
+#[cfg(not(windows))]
+pub fn to_front(_: u32) {}
+
 fn ask(question: &str) -> bool {
     #[cfg(windows)]
     {

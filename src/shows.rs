@@ -113,7 +113,7 @@ fn wide(images: &Value) -> Option<String> {
     found.first().map(|f| f.2.to_string())
 }
 
-fn save(url: &str, to: &Path) -> Option<()> {
+pub fn save(url: &str, to: &Path) -> Option<()> {
     let url = crate::config::web_url(url)?;
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).build().into();
     let body = agent.get(&url).call().ok()?.body_mut().with_config().limit(MAX_PICTURE).read_to_vec().ok()?;

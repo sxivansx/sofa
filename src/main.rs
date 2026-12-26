@@ -7,6 +7,7 @@ mod cast;
 mod cdp;
 mod config;
 mod hub;
+mod installed;
 mod live;
 mod media;
 mod phone;
@@ -134,6 +135,7 @@ async fn run(headless: bool, on_tv: bool) -> Result<()> {
     tokio::spawn(hub.clone().watch_sleep_timer());
     tokio::spawn(weather::run(hub.clone()));
     tokio::spawn(shows::run(hub.clone()));
+    tokio::spawn(installed::run(hub.clone()));
     tokio::spawn({
         let hub = hub.clone();
         async move {

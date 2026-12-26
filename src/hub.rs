@@ -1,6 +1,7 @@
 //! What the TV is doing now, and everything a phone may ask of it.
 use crate::browser::{Cmd, Key};
 use crate::config::{self, App, Config, Nav};
+use crate::installed::{self, Game};
 use crate::live::{self, Channel};
 use crate::media::{self, Video};
 use crate::phone::{Offer, Phones};
@@ -54,6 +55,11 @@ pub enum Screen {
     },
     Game {
         id: String,
+    },
+    /// A game installed on this computer, in a window of its own.
+    Program {
+        id: String,
+        name: String,
     },
     Sleep,
 }
@@ -177,6 +183,17 @@ pub enum Msg {
     OpenGame {
         id: String,
     },
+    /// Open a game installed on this computer.
+    OpenInstalled {
+        id: String,
+    },
+    /// Put a program with the games, or take one off.
+    AddGame {
+        id: String,
+    },
+    RemoveGame {
+        id: String,
+    },
     /// Take a seat in the game. This and the next two are handled where the
     /// connection is known.
     Join {
@@ -292,6 +309,11 @@ struct State {
     volume: (u8, bool),
     pairing: Pairing,
     players: Vec<Player>,
+    /// Installed games, and other programs that could be added to them.
+    games: Vec<Game>,
+    programs: Vec<Game>,
+    /// Counts what was opened, so an old watcher knows it is out of date.
+    opened: u64,
 }
 
 /// A phone app asks, the TV shows four digits, and the phone sends them back.
@@ -316,6 +338,8 @@ pub struct Hub {
     quiet: bool,
     /// The weather is wanted for somewhere else.
     pub new_place: tokio::sync::Notify,
+    /// Look for installed games again.
+    pub new_games: tokio::sync::Notify,
 }
 
 pub fn unix() -> u64 {
@@ -361,6 +385,9 @@ impl Hub {
             volume: (100, false),
             pairing: Pairing::default(),
             players: vec![],
+            games: vec![],
+            programs: vec![],
+            opened: 0,
         };
         Self {
             phones: Phones::new(&dir),
@@ -372,6 +399,7 @@ impl Hub {
             events: broadcast::channel(256).0,
             quiet,
             new_place: Default::default(),
+            new_games: Default::default(),
         }
     }
 
@@ -504,7 +532,7 @@ impl Hub {
     /// The browser is back on Sofa's own page without being asked.
     pub fn left_app(&self) {
         let mut s = self.state.lock().unwrap();
-        if matches!(s.screen, Screen::App { .. }) {
+        if matches!(s.screen, Screen::App { .. } | Screen::Program { .. }) {
             s.screen = Screen::Home;
         }
         drop(s);
@@ -549,6 +577,7 @@ impl Hub {
         }
         v["screen"] = json!(s.screen);
         v["apps"] = json!(s.config.apps);
+        v["installed"] = json!(s.games);
         v["videos"] = json!(s.videos);
         v["phone"] = json!(self.phones.list().iter().map(|f| json!(**f)).collect::<Vec<_>>());
         v["cast"] = json!(s.cast);
@@ -679,6 +708,107 @@ impl Hub {
 
     pub fn shows(&self) -> Arc<Vec<Show>> {
         self.state.lock().unwrap().shows.1.clone()
+    }
+
+    pub fn is_home(&self) -> bool {
+        self.state.lock().unwrap().screen == Screen::Home
+    }
+
+    pub fn games(&self) -> Vec<Game> {
+        self.state.lock().unwrap().games.clone()
+    }
+
+    pub fn programs(&self) -> Vec<Game> {
+        self.state.lock().unwrap().programs.clone()
+    }
+
+    pub fn game(&self, id: &str) -> Option<Game> {
+        self.state.lock().unwrap().games.iter().find(|g| g.id == id).cloned()
+    }
+
+    pub async fn find_games(&self) {
+        let Ok((mut games, mut programs)) = tokio::task::spawn_blocking(installed::scan).await else { return };
+        let cfg = self.config();
+        let (hidden, shown): (Vec<_>, Vec<_>) = games.into_iter().partition(|g| cfg.hidden_games.contains(&g.id));
+        games = shown;
+        programs.retain(|p| cfg.games.iter().all(|g| g.open != p.open));
+        programs.splice(0..0, hidden);
+        games.extend(cfg.games.iter().map(Game::picked));
+        {
+            let mut s = self.state.lock().unwrap();
+            s.games = games;
+            s.programs = programs;
+        }
+        self.check_pictures();
+    }
+
+    /// See which games have a picture by now.
+    pub fn check_pictures(&self) {
+        for g in &mut self.state.lock().unwrap().games {
+            g.art = installed::picture(g, true).is_some();
+        }
+        self.changed();
+    }
+
+    /// Opens a game in a window of its own, steps aside for it, and comes back when it closes.
+    async fn open_installed(self: &Arc<Self>, game: Game) {
+        let mine = {
+            let mut s = self.state.lock().unwrap();
+            s.opened += 1;
+            s.opened
+        };
+        let screen = Screen::Program { id: game.id.clone(), name: game.name.clone() };
+        self.show(screen.clone()).await;
+        let hub = self.clone();
+        tokio::spawn(async move {
+            let still = || {
+                let s = hub.state.lock().unwrap();
+                s.opened == mine && s.screen == screen
+            };
+            let on = async || {
+                let Some(f) = game.folder.clone() else { return false };
+                tokio::task::spawn_blocking(move || installed::running(&f)).await.unwrap_or(false)
+            };
+            // Going back to a game that is still open only needs Sofa out of the way.
+            if !hub.quiet && !on().await {
+                let what = game.open.clone();
+                if !tokio::task::spawn_blocking(move || installed::launch(&what)).await.unwrap_or(false) {
+                    if still() {
+                        hub.show(Screen::Home).await;
+                        hub.toast(&format!("{} didn't open", game.name));
+                    }
+                    return;
+                }
+            }
+            // Its picture stays up until it has something to show, but never for long.
+            for _ in 0..6 {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                if on().await {
+                    break;
+                }
+            }
+            if !still() {
+                return;
+            }
+            hub.send(Cmd::Aside).await;
+            // Launchers start and stop a few programs on the way in, so only a game
+            // that has been on for a while, and then gone for a while, has been closed.
+            let (mut played, mut gone) = (0, 0);
+            loop {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                if !still() {
+                    return;
+                }
+                if on().await {
+                    (played, gone) = (played + 1, 0);
+                } else {
+                    gone += 1;
+                }
+                if played >= 15 && gone >= 3 {
+                    return hub.show(Screen::Home).await;
+                }
+            }
+        });
     }
 
     pub fn set_shows(&self, list: Vec<Show>) {
@@ -971,6 +1101,16 @@ impl Hub {
             Msg::Scroll { y } if y.is_finite() => self.send(Cmd::Scroll(y.clamp(-3000.0, 3000.0))).await,
             Msg::Scroll { .. } => {}
             Msg::Home => self.show(Screen::Home).await,
+            Msg::Volume { v } if matches!(self.state.lock().unwrap().screen, Screen::Program { .. }) => {
+                let how = match v.as_str() {
+                    "up" => volume::Turn::Up,
+                    "down" => volume::Turn::Down,
+                    _ => volume::Turn::Mute,
+                };
+                if !self.quiet {
+                    tokio::task::spawn_blocking(move || volume::turn(how));
+                }
+            }
             Msg::Volume { v } => {
                 let ((level, mute), full) = {
                     let now = &mut self.state.lock().unwrap().volume;
@@ -986,7 +1126,7 @@ impl Hub {
                 self.send(Cmd::Volume(level, mute)).await;
                 // What is playing can't go higher, so turn the computer up instead.
                 if full && !self.quiet {
-                    let _ = tokio::task::spawn_blocking(volume::louder).await;
+                    let _ = tokio::task::spawn_blocking(|| volume::turn(volume::Turn::Up)).await;
                 }
             }
             Msg::OpenApp { id } => {
@@ -1156,6 +1296,37 @@ impl Hub {
                 }
                 self.show(game).await;
             }
+            Msg::OpenInstalled { id } => {
+                let game = self.game(&id).ok_or("That game isn't here any more")?;
+                self.open_installed(game).await;
+            }
+            Msg::AddGame { id } => {
+                let g = {
+                    let s = self.state.lock().unwrap();
+                    s.programs.iter().find(|g| g.id == id).cloned().ok_or("That isn't here any more")?
+                };
+                self.edit_config(|c| {
+                    if c.hidden_games.contains(&id) {
+                        c.hidden_games.retain(|h| *h != id);
+                    } else if c.games.iter().all(|p| p.open != g.open) {
+                        c.games.push(installed::Picked { name: g.name, open: g.open, folder: g.folder });
+                    }
+                });
+                self.new_games.notify_one();
+            }
+            Msg::RemoveGame { id } => {
+                let game = self.game(&id).ok_or("That game isn't here any more")?;
+                self.edit_config(|c| {
+                    let n = c.games.len();
+                    c.games.retain(|p| p.open != game.open);
+                    if c.games.len() == n && !c.hidden_games.contains(&id) {
+                        c.hidden_games.push(id.clone());
+                    }
+                });
+                self.state.lock().unwrap().games.retain(|g| g.id != id);
+                self.changed();
+                self.new_games.notify_one();
+            }
             Msg::Feel { p, bump, text } => {
                 let to = self.state.lock().unwrap().players.iter().find(|x| x.n == p).map(|x| x.connection);
                 if let Some(to) = to {
@@ -1190,7 +1361,10 @@ impl Hub {
                 // Every open socket checks its token again when it sees this.
                 let _ = self.events.send(Some(json!({"ev": "recheck"})));
             }
-            Msg::Rescan => self.rescan().await,
+            Msg::Rescan => {
+                self.new_games.notify_one();
+                self.rescan().await
+            }
             Msg::Progress { id, at, length, playing } => {
                 let tidy = |n: f64| if n.is_finite() { n.max(0.0) } else { 0.0 };
                 let (at, length) = (tidy(at), tidy(length));
