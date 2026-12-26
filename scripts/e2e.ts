@@ -27,11 +27,16 @@ const site = Bun.serve({ port: 0, fetch(r) {
 } });
 const base = `http://127.0.0.1:${site.port}`;
 const inDocker = existsSync("/.dockerenv");
+// Stands in for UxPlay: says what the real one says, when the test asks it to.
+const says = join(home, "says"), fakeUx = join(home, "uxplay");
+writeFileSync(says, "");
+writeFileSync(fakeUx, `#!/bin/sh\necho "Initialized server socket(s)" > "${says}"\nexec tail -n +1 -f "${says}"\n`, { mode: 0o755 });
 writeFileSync(join(home, "config.toml"), `name = "Shivansh"
 port = ${port}
 listen = "${inDocker ? "0.0.0.0" : "127.0.0.1"}"
 host_token = "${HOST}"
 guest_token = "${GUEST}"
+uxplay = ${JSON.stringify(fakeUx)}
 media_dirs = [${JSON.stringify(join(home, "films"))}]
 browser_args = ${inDocker ? '["--no-sandbox", "--disable-dev-shm-usage"]' : "[]"}
 [[apps]]
@@ -190,6 +195,16 @@ try {
   me.key("back"); await until(async () => (await on()).startsWith("Goa"));
   await tap("[data-k=down]"); await check("tapping the phone moves the TV once", async () => (await on()) === "YouTube"); if (failed) console.log("     focus:", await on(), await run(tv, "JSON.stringify([focus, pairing, ambient, S.screen])"), "phone:", await run(ph, "ws.readyState+' '+$('#toast').textContent"));
   for (const t of ["apps", "queue", "more"]) { await tap(`[data-tab=${t}]`); await Bun.sleep(150); await check(`${t} tab fits the phone`, fits); await shot(ph, "phone-" + t); }
+  // The phone's own Screen Mirroring.
+  await check("mirroring is ready", () => me.state.mirror === "ready");
+  me.send({ t: "play_video", id: me.state.videos[0].id }); await until(async () => (await at()) === "video");
+  writeFileSync(says, "connection request from iPhone (iPhone15,2) with deviceID = AA\n", { flag: "a" });
+  await check("a mirrored phone stops what was playing", async () => me.state.mirror === "showing" && (await at()) === "home");
+  writeFileSync(says, "Open connections: 0\n", { flag: "a" }); await check("it notices when the phone leaves", () => me.state.mirror === "ready");
+  writeFileSync(says, "connection request from iPhone (iPhone15,2) with deviceID = AA\n", { flag: "a" }); await until(() => me.state.mirror === "showing");
+  me.send({ t: "home" }); await check("Home closes the mirrored screen", () => me.state.mirror !== "showing");
+  await check("and it is soon ready again", () => me.state.mirror === "ready");
+
   // Files that are on the phone.
   const photoFile = join(home, "beach.png"), clip = join(home, "films/Goa.Trip.2024.1080p.webm");
   Bun.spawnSync(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=teal:s=640x360", "-frames:v", "1", photoFile]);
