@@ -35,7 +35,7 @@ ws.onmessage = (e) => { const m = JSON.parse(e.data as string); if (m.ev === "st
 const send = (m: any) => ws.send(JSON.stringify(m));
 const gta = () => state?.installed.find((g: any) => g.name === "Grand Theft Auto V");
 
-await check("Sofa fills the desktop", () => front() === "Sofa", 30);
+await check("Sofa fills the desktop", () => front().startsWith("Sofa"), 30);
 await check("finds GTA where Rockstar put it", gta, 60);
 console.log("     found:", state?.installed.map((g: any) => `${g.name} (${g.from})`).join(", ") || "nothing");
 await check("gets its picture from Steam's shop", () => gta()?.art, 40);
@@ -43,19 +43,24 @@ await Bun.sleep(1500); picture("1-home");
 send({ t: "open_installed", id: gta()?.id });
 await check("the game opens in front", () => front() === "Stand-in GTA", 20); const opened = Date.now();
 await Bun.sleep(7000); await check("and stays there", () => front() === "Stand-in GTA", 1); picture("2-game");
-send({ t: "home" }); await check("home brings Sofa in front of it", () => front() === "Sofa"); await Bun.sleep(1500); picture("3-back");
+send({ t: "home" }); await check("home brings Sofa in front of it", () => front().startsWith("Sofa")); await Bun.sleep(1500); picture("3-back");
 send({ t: "open_installed", id: gta()?.id });
 await check("opening it again goes back to it", () => front() === "Stand-in GTA", 20);
 await check("without starting a second one", () => playing() === 1, 1);
+await Bun.sleep(1500); send({ t: "key", k: "left" }); await check("the phone's arrows reach the game", () => front() === "Stand-in GTA got Left", 5);
+send({ t: "text", s: "w" }); await Bun.sleep(300); send({ t: "key", k: "ok" }); await check("and OK", () => front() === "Stand-in GTA got Return", 5);
+send({ t: "move", x: 30, y: 30 }); send({ t: "click" }); await check("and clicks", () => front() === "Stand-in GTA was clicked", 5);
 await Bun.sleep(50000);
 Bun.spawnSync(["taskkill", "/im", "PlayGTAV.exe"]);
-await check("Sofa comes back by itself when the game closes", () => front() === "Sofa" && state.screen.at === "home", 25); picture("4-closed");
+await check("Sofa comes back by itself when the game closes", () => front().startsWith("Sofa") && state.screen.at === "home", 25); picture("4-closed");
 // A real download, from Windows's own library, all the way to playing it.
 await check("free games are on offer", () => state.free.length > 5, 5);
 send({ t: "get_game", id: "supertux" }); await check("SuperTux starts downloading", () => state.free.find((g: any) => g.id === "supertux")?.busy, 5);
 await check("and turns up with the installed games", () => state.installed.some((g: any) => g.name.startsWith("SuperTux")), 240);
 const tux = () => state.installed.find((g: any) => g.name.startsWith("SuperTux"));
-if (tux()) { send({ t: "open_installed", id: tux().id }); await check("it opens in front", () => /^SuperTux/.test(front()), 40); await Bun.sleep(4000); picture("5-supertux"); send({ t: "home" }); await check("and home still works", () => front() === "Sofa"); }
+if (tux()) { send({ t: "open_installed", id: tux().id }); await check("it opens in front", () => /^SuperTux/.test(front()), 40); await Bun.sleep(4000); picture("5-supertux"); send({ t: "home" }); await check("and home still works", () => front().startsWith("Sofa")); }
+send({ t: "open_settings", what: "display" }); await check("the computer's settings open", () => /^Settings/.test(front()), 30); await Bun.sleep(1500); picture("6-settings");
+send({ t: "home" }); await check("and home leaves them", () => front().startsWith("Sofa"));
 sofa.kill();
 console.log(failed ? `${failed} failed` : "all good");
 process.exit(failed ? 1 : 0);

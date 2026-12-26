@@ -52,6 +52,7 @@ const site = Bun.serve({ port: 0, fetch(r) {
   if (p === "/events") return r.text().then((t) => { told.push(t); return new Response(""); });
   if (p === "/song") return new Response(`<!doctype html><title>song</title><video id=v src="/cast.webm" loop autoplay></video><video id=m src="/cast.webm" loop muted autoplay></video><script>window.hidden_ = new Audio("/cast.webm"); hidden_.loop = true; hidden_.play(); v.volume = .8;</script>`, { headers: { "content-type": "text/html" } });
   const html = (b: string) => new Response(`<!doctype html><title>${p}</title><body style="margin:40px;font:30px sans-serif">${b}`, { headers: { "content-type": "text/html" } });
+  if (p === "/login") return html(`<form onsubmit="document.title='sent '+mail.value+' '+pass.value;return false"><label>Email<input id=mail type=email></label><label>Password<input id=pass type=password></label><button>Sign in</button></form>`);
   if (p === "/") return html(`<input id=q style="width:600px;height:50px"><div style="display:grid;grid-template-columns:repeat(4,300px);gap:30px;margin-top:40px">${[...Array(24)].map((_, i) => `<a href="/film/${i}" style="height:180px;background:#ccc">Film ${i}</a>`).join("")}</div><button onclick="window.open('/popup')" style="margin-top:30px">Popup</button><script>onkeydown=e=>{window.last=e.key}</script>`);
   return html(`<h1>${p}</h1><a href="/">Back to start</a>`);
 } });
@@ -189,6 +190,40 @@ try {
   for (const p of await more_()) me.send({ t: "add_game", id: p.id });
   await check("any program can be added", () => names() === "Grand Theft Auto V,Zed's <b>Quest</b>,Extra program");
   await check("the added one is remembered", () => readFileSync(join(home, "config.toml"), "utf8").includes('name = "Extra program"'));
+
+  // How far a download is, and the computer's own settings.
+  me.send({ t: "look", how: "console" }); me.send({ t: "get_game", id: "supertuxkart" });
+  await check("a download shows how far it is", () => me.state.got[1] === 42 && run(tv, "[...document.querySelectorAll('[data-get]')].some((t) => t.dataset.get === 'supertuxkart' && t.querySelector('.seen i').style.width === '42%')"));
+  await until(() => !kart().busy);
+  await check("settings have their own row", () => run(tv, "grid.find((r) => r.key === 'setup').items.map((i) => i.name).join() === 'Wi-Fi,Bluetooth,Display,Sound'"));
+  friend.send({ t: "open_settings", what: "wifi" }); await Bun.sleep(200); await check("guests can't open them", () => me.state.screen.at === "home");
+  me.send({ t: "open_settings", what: "bluetooth" }); await check("Bluetooth settings open", async () => me.state.screen.name === "Bluetooth" && (await state()) === "minimized", 12000);
+  me.key("down"); me.send({ t: "move", x: 5, y: 5 }); me.send({ t: "click" }); await Bun.sleep(200); await check("the remote is for the computer now", () => me.state.screen.at === "program" && !me.errors.some((e: string) => /computer|allow/.test(e)));
+  me.send({ t: "home" }); await until(async () => (await at()) === "home");
+
+  // Signing in, from a real phone page.
+  const { targetId: phId } = await call("Target.createTarget", { url: `http://127.0.0.1:${port}/#${HOST}` }); const ph = await attach(phId);
+  await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, ph);
+  await until(() => run(ph, "!!S && S.role === 'host'"));
+  await call("Target.activateTarget", { targetId: tvId });
+  me.send({ t: "open_link", url: base + "/login" });
+  await check("a page to sign in on starts in its first field", () => me.state.field?.name === "Email" && run(tv, "document.activeElement.id === 'mail'"));
+  await check("the phone gets ready to type", () => run(ph, "document.body.dataset.tab === 'remote' && !document.querySelector('#typing').hidden && document.querySelector('#field-name').textContent === 'Email' && document.activeElement.id === 'text'")); await Bun.sleep(300); await shot(ph, "phone-typing");
+  const type = (t: string) => run(ph, `(() => { const i = document.querySelector('#text'); i.value = ${JSON.stringify(t)}; i.dispatchEvent(new Event('input')); })()`);
+  await type("a@b.c"); await run(ph, "document.querySelector('#enter').click()");
+  await check("Enter goes on to the password", () => me.state.field?.secret && run(ph, "document.querySelector('#text').type === 'password' && document.querySelector('#text').value === ''"));
+  await run(ph, "document.querySelector('#field-back').click()"); await check("Previous goes back", () => me.state.field?.name === "Email" && run(ph, "document.querySelector('#text').type === 'text'"));
+  await run(ph, "document.querySelector('#field-next').click()"); await until(() => me.state.field?.secret);
+  await type("hunter2"); await until(() => run(tv, "pass.value === 'hunter2'")); await check("what is typed stays on the page", () => !JSON.stringify(me.state).includes("hunter2") && !friend.state.field);
+  await run(ph, "document.querySelector('#enter').click()"); await check("and then signs in", async () => (await run(tv, "document.title")) === "sent a@b.c hunter2");
+
+  // A game controller, on a page that knows nothing about them.
+  await call("Page.enable", {}, tv);
+  await call("Page.addScriptToEvaluateOnNewDocument", { source: "Navigator.prototype.getGamepads = () => [{ buttons: [...Array(17)].map((_, i) => ({ pressed: i === window.press })), axes: [0, 0] }]" }, tv);
+  me.send({ t: "open_link", url: base + "/film/3" }); await until(async () => (await url()) === base + "/film/3" && (await run(tv, "document.readyState")) === "complete");
+  me.send({ t: "open_link", url: base + "/" }); await until(async () => (await url()) === base + "/" && (await run(tv, "document.readyState")) === "complete"); await Bun.sleep(300);
+  await run(tv, "window.press = 13; setTimeout(() => window.press = -1, 90)"); await check("a controller moves around a website", () => run(tv, "document.activeElement.id === 'q'"));
+  await run(tv, "window.press = 8; setTimeout(() => window.press = -1, 90)"); await check("and goes home", async () => (await at()) === "home");
   } else if (more) {
   const web = `http://127.0.0.1:${port}`;
   const text = async (path: string, init?: any) => { const r = await fetch(web + path, init); return { status: r.status, body: await r.text(), head: r.headers }; };
@@ -356,7 +391,7 @@ try {
   me.key("play"); await check("pauses", () => run(tv, "player.paused"));
   await shot(tv, "tv-video");
   me.key("back"); await check("back leaves the video and remembers the spot", async () => (await at()) === "home" && me.state.videos[0].at > 19);
-  await check("a new row doesn't move the focus", async () => (await run(tv, "document.querySelectorAll('.row').length")) === 5 && (await on()) === "YouTube");
+  await check("a new row doesn't move the focus", async () => (await run(tv, "document.querySelectorAll('.row').length")) === 6 && (await on()) === "YouTube");
   await check("offers to carry on", () => run(tv, "document.querySelector('.row h3').textContent === 'Keep watching'"));
   me.send({ t: "play_video", id: film.id }); await check("resumes where it stopped", async () => (await run(tv, "player.currentTime")) > 19);
   me.send({ t: "home" });

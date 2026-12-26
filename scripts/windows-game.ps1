@@ -7,7 +7,11 @@ using System.Windows.Forms;
 static class Game {
   [System.STAThread]
   static void Main() {
-    Application.Run(new Form { Text = "Stand-in GTA", BackColor = Color.DarkGreen, FormBorderStyle = FormBorderStyle.None, WindowState = FormWindowState.Maximized });
+    var f = new Form { Text = "Stand-in GTA", BackColor = Color.DarkGreen, FormBorderStyle = FormBorderStyle.None, WindowState = FormWindowState.Maximized };
+    // Shows which key it got, and how often it was clicked, in its title.
+    f.KeyDown += (s, e) => f.Text = "Stand-in GTA got " + e.KeyCode;
+    f.MouseClick += (s, e) => f.Text = "Stand-in GTA was clicked";
+    Application.Run(f);
   }
 }
 '@
