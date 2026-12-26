@@ -140,6 +140,10 @@ try {
   let me = phone(HOST);
   await check("phone connects as host", () => me.state?.role === "host");
   await check("the pairing panel goes away", () => run(tv, "!document.querySelector('#pair').classList.contains('on')"));
+  await check("Sofa asks which home screen to show", () => me.state.choosing && run(tv, "document.querySelector('#choose.on .on')?.dataset.look === 'tv'")); await Bun.sleep(500); await shot(tv, "tv-choose");
+  me.key("right"); await until(() => run(tv, "document.querySelector('#choose .on').dataset.look === 'console'")); me.key("ok");
+  await check("Console can be picked right there", () => !me.state.choosing && me.state.look === "console" && run(tv, "document.body.dataset.look === 'console' && !document.querySelector('#choose.on')"));
+  me.send({ t: "look", how: "tv" }); await until(() => run(tv, "document.body.dataset.look === 'tv'"));
   if (games) {
   // Two phones race each other.
   me.send({ t: "home" }); await until(async () => (await at()) === "home");
@@ -195,7 +199,7 @@ try {
   me.send({ t: "look", how: "console" }); me.send({ t: "get_game", id: "supertuxkart" });
   await check("a download shows how far it is", () => me.state.got[1] === 42 && run(tv, "[...document.querySelectorAll('[data-get]')].some((t) => t.dataset.get === 'supertuxkart' && t.querySelector('.seen i').style.width === '42%')"));
   await until(() => !kart().busy);
-  await check("settings have their own row", () => run(tv, "grid.find((r) => r.key === 'setup').items.map((i) => i.name).join() === 'Wi-Fi,Bluetooth,Display,Sound'"));
+  await check("settings have their own row", () => run(tv, "grid.find((r) => r.key === 'setup').items.map((i) => i.name).join() === 'Wi-Fi,Bluetooth,Display,Sound,TV look'"));
   friend.send({ t: "open_settings", what: "wifi" }); await Bun.sleep(200); await check("guests can't open them", () => me.state.screen.at === "home");
   me.send({ t: "open_settings", what: "bluetooth" }); await check("Bluetooth settings open", async () => me.state.screen.name === "Bluetooth" && (await state()) === "minimized", 12000);
   me.key("down"); me.send({ t: "move", x: 5, y: 5 }); me.send({ t: "click" }); await Bun.sleep(200); await check("the remote is for the computer now", () => me.state.screen.at === "program" && !me.errors.some((e: string) => /computer|allow/.test(e)));

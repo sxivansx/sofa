@@ -62,7 +62,7 @@ To close Sofa, press Alt+F4, or Cmd+Q on a Mac.
 
 ![The phone as a controller](site/img/controller.jpg)
 
-There are two home screens, one like a TV and one like a games console. Pick yours in Settings on the phone, under **Home screen**.
+There are two home screens, one like a TV and one like a games console. Sofa asks which one you want each time it starts. You can switch later in the Settings row on the TV, or in Settings on the phone.
 
 ![The console home screen](site/img/tv-console.jpg)
 

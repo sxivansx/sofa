@@ -39,7 +39,7 @@ await check("Sofa fills the desktop", () => front().startsWith("Sofa"), 30);
 await check("finds GTA where Rockstar put it", gta, 60);
 console.log("     found:", state?.installed.map((g: any) => `${g.name} (${g.from})`).join(", ") || "nothing");
 await check("gets its picture from Steam's shop", () => gta()?.art, 40);
-await Bun.sleep(1500); picture("1-home");
+send({ t: "look", how: "console" }); await Bun.sleep(1500); picture("1-home");
 send({ t: "open_installed", id: gta()?.id });
 await check("the game opens in front", () => front() === "Stand-in GTA", 20); const opened = Date.now();
 await Bun.sleep(7000); await check("and stays there", () => front() === "Stand-in GTA", 1); picture("2-game");
