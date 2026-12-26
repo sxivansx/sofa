@@ -42,6 +42,9 @@ const site = Bun.serve({ port: 0, fetch(r) {
   if (p === "/v1/forecast") return Response.json(r.url.includes("latitude=18.52&") ? { current: { temperature_2m: 23.6, weather_code: 2 }, daily: { temperature_2m_max: [28.4], temperature_2m_min: [14.1] } } : { error: true });
   if (more && p === "/schedule/web") return Response.json([["Harbour", "Netflix", 9], ["Unlisted", "Some Channel", 99], ["Kites", "Apple TV", 5]].map(([name, on, weight], i) => ({ _embedded: { show: { id: i + 1, name, weight, webChannel: { name: on }, officialSite: `${base}/title/${i + 1}`, genres: ["Drama"], premiered: "2026-01-02", summary: "<p>A <b>quiet</b> town.</p>" } } })));
   if (more && p.endsWith("/images")) return Response.json([{ type: "background", resolutions: { original: { url: `${base}/wide.jpg`, width: 1920 } } }]);
+  if (p === "/complete/search") return Response.json(["lo", ["lofi", "lofi rain"]]);
+  if (p === "/results") return new Response(`<script>var ytInitialData = ${JSON.stringify({ x: ["aqz-KE-bpKQ", "jNQXAC9IVRw"].map((videoId, i) => ({ videoRenderer: { videoId, title: { runs: [{ text: `Song ${i + 1}` }] }, ownerText: { runs: [{ text: "A band" }] }, lengthText: { simpleText: "3:21" } } })) })};</script>`);
+  if (p === "/search/shows") return Response.json([{ show: { id: 9, name: "Lofi Nights", webChannel: { name: "Netflix" }, officialSite: `${base}/title/9` } }]);
   if (p === "/wide.jpg") return new Response(Bun.file(join(import.meta.dir, "../ui/img/earth.jpg")));
   if (p === "/events") return r.text().then((t) => { told.push(t); return new Response(""); });
   const html = (b: string) => new Response(`<!doctype html><title>${p}</title><body style="margin:40px;font:30px sans-serif">${b}`, { headers: { "content-type": "text/html" } });
@@ -76,7 +79,7 @@ url = "http://127.0.0.1:1/"
 `);
 
 const bin = process.env.SOFA ?? "target/debug/sofa";
-const sofa = Bun.spawn(process.env.WINDOW ? [bin] : [bin, "--headless"], { env: { ...process.env, SOFA_HOME: home, SOFA_WEATHER: base, SOFA_SHOWS: base }, stderr: "inherit", stdout: "ignore" });
+const sofa = Bun.spawn(process.env.WINDOW ? [bin] : [bin, "--headless"], { env: { ...process.env, SOFA_HOME: home, SOFA_WEATHER: base, SOFA_SHOWS: base, ...(online ? {} : { SOFA_SEARCH: base }) }, stderr: "inherit", stdout: "ignore" });
 let failed = 0, passed = 0;
 setTimeout(() => { console.log("FAIL took longer than 75 seconds"); sofa.kill(); setTimeout(() => process.exit(1), 5000); }, 75000);
 const cleanup = async () => { sofa.kill(); await Promise.race([sofa.exited, Bun.sleep(6000)]); site.stop(true); rmSync(home, { recursive: true, force: true }); };
@@ -208,6 +211,15 @@ try {
   await check("so does the TV", () => run(tv, "[...document.querySelectorAll('.row h3')].some((h) => h.textContent === 'New on streaming')"));
   me.send({ t: "autostart", how: "ask" }); await check("the start option is kept", () => me.state.autostart === "ask");
   me.send({ t: "sounds", on: false }); await check("TV sounds can be turned off", () => me.state.sounds === false); me.send({ t: "sounds", on: true });
+  const type = (sel: string, text: string) => run(ph, `(()=>{const i=document.querySelector('${sel} input'); i.value=${JSON.stringify(text)}; i.dispatchEvent(new Event('input'));})()`);
+  await type("#link", "lo"); await check("typing on the phone suggests searches", () => run(ph, "[...document.querySelectorAll('#results .hints b')].map((b) => b.textContent).join() === 'lofi,lofi rain' && $('#browse').hidden"));
+  await run(ph, "document.querySelector('#results .hints .row').click()"); await check("a search lists shows, then videos", () => run(ph, "[...document.querySelectorAll('#results .row b')].map((b) => b.textContent).join() === 'Lofi Nights,Song 1,Song 2'")); await check("and fits", fits); await shot(ph, "phone-search");
+  await run(ph, "document.querySelectorAll('#results .plus')[1].click()"); await check("the plus adds it to the queue", () => me.state.queue.some((i: any) => i.video === "jNQXAC9IVRw"));
+  await run(ph, "document.querySelectorAll('#results .row')[1].click()"); await check("a tap plays it on the TV, under its own name", async () => (await at()) === "queue" && me.state.now.video === "aqz-KE-bpKQ" && me.state.now.title === "Song 1"); await check("behind its picture until it moves", () => run(tv, "$('#cover').src.includes('aqz-KE-bpKQ')")); await check("and the phone stays on the results", () => run(ph, "document.body.dataset.tab === 'apps' && !$('#results').hidden && !$('#pp').hidden"));
+  await run(ph, "document.querySelector('#link .clear').click()"); await check("clearing the search brings the apps back", () => run(ph, "!$('#browse').hidden && $('#results').hidden"));
+  const search = (code?: string) => fetch(`http://127.0.0.1:${port}/find?q=x`, { headers: code ? { "x-sofa": code } : {} }).then((r) => r.status);
+  await check("searching needs a code", async () => (await search()) === 403 && (await search(GUEST)) === 200);
+  me.send({ t: "home" }); await until(async () => (await at()) === "home"); for (const i of me.state.queue) me.send({ t: "remove", id: i.id }); await Bun.sleep(900);
   await run(ph, "tab('remote')"); await run(ph, "$('#see').click()"); await check("the phone shows the TV", () => run(ph, "$('#tv-picture').naturalWidth === 960")); await shot(ph, "phone-see");
   const spot = JSON.parse(await run(tv, "(()=>{const b=[...document.querySelectorAll('.tile')].find(t=>t.innerText==='Film site').getBoundingClientRect();return JSON.stringify([(b.x+b.width/2)/innerWidth,(b.y+b.height/2)/innerHeight])})()"));
   me.send({ t: "tap", x: spot[0], y: spot[1] }); await check("tapping the picture opens what is there", async () => (await url()) === base + "/");
@@ -345,6 +357,9 @@ try {
     await check("YouTube opens as a TV app", async () => (await url()).startsWith("https://www.youtube.com/tv") && (await run(tv, "document.title")) === "YouTube on TV" && (await run(tv, "document.body.innerText.length")) > 50, 20000);
     await shot(tv, "tv-youtube");
     me.send({ t: "home" }); await until(async () => (await at()) === "home");
+    const ask = async (what: string) => (await fetch(`http://127.0.0.1:${port}/${what}`, { headers: { "x-sofa": HOST } })).json();
+    const found = await ask("find?q=big%20buck%20bunny"); await check("a phone search finds real videos", () => found.videos.length > 5 && found.videos.every((v: any) => v.title && v.by));
+    const hints = await ask("suggest?q=big%20buck"); await check("and real suggestions", () => hints.length > 2);
     me.send({ t: "search", q: "lofi beats & rain" }); await check("a search from the phone shows on YouTube", async () => (await url()).includes("q=lofi%20beats") && (await run(tv, "document.body.innerText")).includes("Search results for lofi beats & rain"), 20000);
     me.send({ t: "search", q: "me at the zoo" }); await check("and so does the next one", async () => (await run(tv, "document.body.innerText")).includes("Search results for me at the zoo"), 15000); await shot(tv, "tv-search");
     const web = `http://127.0.0.1:${port}/apps/YouTube`;
