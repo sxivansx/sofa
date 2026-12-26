@@ -1,7 +1,6 @@
 #!/bin/sh
-# Turns a Debian, Ubuntu or Mint computer into a TV. Run it as yourself, not root,
-# from the folder that has the sofa program in it:
-#   sh setup-linux.sh
+# Turns a Debian, Ubuntu or Mint computer into a TV. Run it as yourself, not root.
+# It uses the sofa program next to it, or downloads the latest one.
 # It installs a browser if there is none, stops the screen from locking, and
 # opens Sofa at login. Running it again is safe.
 set -eu
@@ -13,7 +12,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 for f in "$here/sofa" "$here/../dist/sofa-linux-x64" "$here/../target/release/sofa"; do
   if [ -f "$f" ]; then bin=$f; break; fi
 done
-[ -n "${bin:-}" ] || { echo "Put the sofa program next to this script first."; exit 1; }
+[ -n "${bin:-}" ] || [ "$(dpkg --print-architecture)" = amd64 ] || { echo "The download is for 64-bit Intel and AMD computers. This one is different."; exit 1; }
 
 sudo apt-get update -q
 
@@ -36,7 +35,14 @@ fi
 
 say "Installing Sofa"
 mkdir -p "$HOME/.local/bin"
+if [ -z "${bin:-}" ]; then
+  sudo apt-get install -y wget
+  got=$(mktemp -d)
+  bin=$got/sofa
+  wget -q -O "$bin" https://github.com/sxivansx/sofa/releases/latest/download/sofa-linux
+fi
 install -m 755 "$bin" "$HOME/.local/bin/sofa"
+[ -z "${got:-}" ] || rm -r "$got"
 "$HOME/.local/bin/sofa" autostart on
 
 if command -v gsettings >/dev/null && gsettings writable org.gnome.desktop.session idle-delay >/dev/null 2>&1; then
