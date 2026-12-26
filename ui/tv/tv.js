@@ -126,7 +126,9 @@ function rows() {
     { name: 'Phone', color: '#26292e', icon: icon('smartphone'), pair: true }] });
   if (channels.length) out.push({ key: 'live', title: 'Live TV', items: channels.slice(0, 100).map((c) => ({ name: c.name, color: '#26303a', logo: c.logo, kind: c.group, go: { t: 'play_channel', id: c.id } })) });
   if (S.videos.length) out.push({ key: 'videos', title: 'On this computer', items: S.videos.map(videoTile) });
-  const games = { key: 'games', title: 'Games', items: GAMES.map((g) => ({ name: g.name, game: g.id, kind: g.kind, go: { t: 'open_game', id: g.id } })) };
+  const games = { key: 'games', title: 'Games', items: [
+    ...S.installed.map((g) => ({ name: g.name, installed: g.id, has: g.art, kind: g.from, color: '#2b3038', go: { t: 'open_installed', id: g.id } })),
+    ...GAMES.map((g) => ({ name: g.name, game: g.id, kind: g.kind, go: { t: 'open_game', id: g.id } }))] };
   // A console opens on its games.
   if (S.look === 'console') out.unshift(games); else out.splice(out.findIndex((r) => r.key === 'queue') + 1, 0, games);
   return out;
@@ -155,7 +157,7 @@ function showArt(i) {
     $('#hero').classList.remove('change');
   }
   const still = i.film && stills[i.film];
-  const pic = i.game ? `/games/${i.game}.jpg` : i.show || i.art ? showArt.url(i.show || i.art) : i.thumb ? `https://i.ytimg.com/vi/${i.thumb}/hqdefault.jpg` : still || '/img/earth.jpg';
+  const pic = i.has ? installedArt(i.installed) : i.game ? `/games/${i.game}.jpg` : i.show || i.art ? showArt.url(i.show || i.art) : i.thumb ? `https://i.ytimg.com/vi/${i.thumb}/hqdefault.jpg` : still || '/img/earth.jpg';
   if (pic === artKey) return;
   artKey = pic;
   clearTimeout(artTimer);
@@ -170,6 +172,7 @@ function showArt(i) {
     next.classList.add('on'); last.classList.remove('on');
   }, artKey ? 160 : 0);
 }
+const installedArt = (id, tile) => `/installed/${id}?k=${token}${tile ? '&tile' : ''}`;
 showArt.url = (id) => `/show/${id}?k=${token}`;
 
 // Take a still from each video, one at a time so an old computer keeps up.
@@ -209,6 +212,8 @@ function still(id) {
 }
 
 let grid = [], drawn = '';
+// A click is lost when its tile is redrawn before the button comes up, so go by what is there then.
+$('#rows').addEventListener('mouseup', (e) => { const t = !e.button && e.target.closest('.tile'); if (t) t.pick(); });
 function drawHome() {
   // Rows and queue items come and go, so follow the thing in focus, not its position.
   const was = grid[focus.row], item = was && was.items[col()];
@@ -227,12 +232,13 @@ function drawHome() {
       const row = el('section', 'row'), strip = el('div', 'strip');
       row.append(el('h3', '', r.title), strip);
       r.items.forEach((i, n) => {
-        const t = el('div', i.show || i.film || i.thumb || i.game ? 'tile wide' : 'tile'), f = el('div', 'face');
+        const t = el('div', i.show || i.film || i.thumb || i.game || i.installed ? 'tile wide' : 'tile'), f = el('div', 'face');
         if (i.app) paintBrand(f, i.app);
         if (i.show) { f.dataset.show = i.show; f.classList.add('pic'); paintShow(f); }
         if (i.game) { f.classList.add('pic'); f.style.backgroundImage = `url(/games/${i.game}.jpg)`; }
         t.dataset.name = i.name || i.sub;
         if (i.color) f.style.backgroundColor = i.color;
+        if (i.has) { f.classList.add('pic'); f.style.backgroundImage = `url("${installedArt(i.installed, true)}")`; }
         if (i.thumb) f.style.backgroundImage = `url(https://i.ytimg.com/vi/${i.thumb}/mqdefault.jpg)`;
         if (i.icon) f.innerHTML = i.icon;
         if (i.logo) { const l = el('img', 'logo'); l.loading = 'lazy'; l.onerror = () => l.remove(); l.src = i.logo; f.append(l); }
@@ -241,7 +247,7 @@ function drawHome() {
         if (i.seen) { const s = el('div', 'seen'), b = el('i'); b.style.width = Math.min(100, i.seen * 100) + '%'; s.append(b); f.append(s); }
         t.append(f);
         if (i.sub) t.append(el('p', '', i.sub));
-        t.onclick = () => { focus.row = grid.findIndex((x) => x.key === r.key); focus.cols[r.key] = n; focus.top = -1; lastKey = Date.now(); homeKey('Enter'); };
+        t.pick = () => { focus.row = grid.findIndex((x) => x.key === r.key); focus.cols[r.key] = n; focus.top = -1; lastKey = Date.now(); homeKey('Enter'); };
         strip.append(t);
       });
       track.append(row);
@@ -514,6 +520,21 @@ async function syncGame() {
   if (seated !== JSON.stringify(S.players)) { seated = JSON.stringify(S.players); game.players(S.players); }
 }
 
+// ---------- installed games ----------
+// Its picture fills the TV until the game's own window opens.
+let starting = null;
+function syncProgram() {
+  const id = S.screen.at === 'program' ? S.screen.id : null;
+  if (id === starting) return;
+  starting = id;
+  if (!id) return;
+  const g = S.installed.find((x) => x.id === id);
+  $('#program').style.backgroundImage = g && g.art ? `url("${installedArt(id)}")` : 'none';
+  $('#program h1').textContent = S.screen.name;
+}
+// Someone brought Sofa back by hand, so it should be of use.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S && S.screen.at === 'program') send({ t: 'home' }); });
+
 // ---------- clock and photos ----------
 let photo = -1, face = 0;
 function nextPhoto() {
@@ -599,7 +620,7 @@ function render() {
     document.querySelectorAll('.guest-qr').forEach((q) => (q.innerHTML = S.guest_qr));
     if (game) game.code(S.guest_qr);
   }
-  loadChannels(); loadShows(); drawHome(); syncQueue(); syncVideo(); syncGame(); tick(); takeStills();
+  loadChannels(); loadShows(); drawHome(); syncQueue(); syncVideo(); syncGame(); syncProgram(); tick(); takeStills();
 }
 addEventListener('keydown', (e) => {
   if (!S || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -611,7 +632,7 @@ addEventListener('keydown', (e) => {
   else if (at === 'queue') queueKey(e.key);
   else if (at === 'video' || at === 'phone' || at === 'cast' || at === 'live') videoKey(e.key);
   else if (at === 'game' && game) game.key(e.key);
-  else if (at === 'sleep') send({ t: 'home' });
+  else if (at === 'sleep' || (at === 'program' && e.key === 'Escape')) send({ t: 'home' });
 });
 addEventListener('resize', () => S && place());
 connect();

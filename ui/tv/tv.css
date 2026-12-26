@@ -17,12 +17,13 @@ h1 { font-size: 3.4rem; font-weight: 500; line-height: 1.12; letter-spacing: -.0
 h2 { font-size: 1.9rem; font-weight: 500; line-height: 1.25; letter-spacing: -.005em; }
 main { position: fixed; inset: 0; visibility: hidden; opacity: 0; transition: opacity .35s var(--ease), visibility 0s .35s; }
 body[data-screen=home] #home, body[data-screen=app] #home, body[data-screen=queue] #queue,
-body[data-screen=video] #video, body[data-screen=phone] #video, body[data-screen=cast] #video, body[data-screen=live] #video, body[data-screen=ambient] #ambient, body[data-screen=game] #game, body[data-screen=sleep] #sleep {
+body[data-screen=video] #video, body[data-screen=phone] #video, body[data-screen=cast] #video, body[data-screen=live] #video, body[data-screen=ambient] #ambient, body[data-screen=game] #game, body[data-screen=program] #program, body[data-screen=sleep] #sleep {
   visibility: visible; opacity: 1; transition: opacity .35s var(--ease);
 }
 /* Opening something moves into it. */
 #home { transition: opacity .35s var(--ease), transform .5s var(--ease), visibility 0s .35s; }
 body:not([data-screen=home]) #home { transform: scale(1.04); }
+#program { display: grid; align-content: end; padding: 5rem var(--edge); background: var(--surface) center/cover; box-shadow: inset 0 -22rem 12rem -8rem #000c; }
 .i { width: 1.5rem; height: 1.5rem; fill: currentColor; flex: none; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
@@ -170,6 +171,7 @@ html { background: #0e0f11; } body { animation: wake .45s ease-out; }
 [data-look=console] .face.pic::after, [data-look=console] .tile p, [data-look=console] .face b:not(.word) { display: none; }
 [data-look=console] .face .i { position: static; margin: auto; width: 3rem; height: 3rem; }
 [data-look=console] .face b.word { font-size: 1.2rem; }
+[data-look=console] .tile.wide .face:not(.pic) b { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; font-size: 1.05rem; line-height: 1.2; }
 [data-look=console] .tile.on, [data-look=console] .row.on .tile.last { width: 12.4rem; }
 [data-look=console] .tile.on .face { box-shadow: 0 0 0 .22rem #0e0f11, 0 0 0 .4rem #f2f3f5, 0 1rem 2.2rem #0009; }
 [data-look=console] .tile.on::after { content: attr(data-name); position: absolute; left: calc(100% + 1.4rem); bottom: .3rem; font-size: 1.6rem; font-weight: 500; white-space: nowrap; animation: wake .3s ease-out; text-shadow: 0 .1rem .6rem #000a; }
