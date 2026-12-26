@@ -75,3 +75,5 @@ nav button.on { color: var(--accent); }
 #toast { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); opacity: 0; pointer-events: none; background: var(--ink); color: var(--bg); padding: 11px 16px; border-radius: 10px; font-weight: 500; transition: .2s; max-width: 88vw; }
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
 @media (max-height: 620px) { .keys button { min-height: 44px; } #surface { min-height: 170px; } }
+.wide + input + .hint { margin-top: 10px; }
+#stop-phone { margin-top: 12px; }

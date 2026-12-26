@@ -48,6 +48,12 @@
   <section id="tab-apps" hidden>
     <form id="link"><input inputmode="url" autocapitalize="off" autocomplete="off" placeholder="Paste a link to open on the TV" aria-label="Link to open"><button>Open</button></form>
     <div id="apps"></div>
+    <h2>On this phone</h2>
+    <button class="wide" id="choose">Show photos or videos on the TV</button>
+    <input type="file" id="files" accept="image/*,video/*" multiple hidden>
+    <p class="hint" id="files-hint" hidden></p>
+    <ul id="phone-files"></ul>
+    <button class="wide" id="stop-phone" hidden>Stop showing them</button>
     <h2 id="videos-title">On the computer</h2>
     <ul id="videos"></ul>
   </section>

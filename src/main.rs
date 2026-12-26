@@ -4,6 +4,7 @@ mod cdp;
 mod config;
 mod hub;
 mod media;
+mod phone;
 mod server;
 mod volume;
 mod youtube;

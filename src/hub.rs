@@ -2,6 +2,7 @@
 use crate::browser::{Cmd, Key};
 use crate::config::{self, App, Config, Nav};
 use crate::media::{self, Video};
+use crate::phone::{Offer, Phones};
 use crate::volume::{self, Volume};
 use crate::youtube;
 use serde::{Deserialize, Serialize};
@@ -29,9 +30,17 @@ pub enum Role {
 #[serde(rename_all = "lowercase", tag = "at")]
 pub enum Screen {
     Home,
-    App { name: String },
+    App {
+        name: String,
+    },
     Queue,
-    Video { id: String },
+    Video {
+        id: String,
+    },
+    /// A photo or video that is on a phone.
+    Phone {
+        id: String,
+    },
     Sleep,
 }
 
@@ -88,6 +97,18 @@ pub enum Msg {
     PlayVideo {
         id: String,
     },
+    /// Files on this phone. Handled where the connection is known.
+    Offer {
+        files: Vec<Offer>,
+    },
+    ShowPhone {
+        id: String,
+    },
+    /// The next or previous of those files.
+    StepPhone {
+        by: i32,
+    },
+    StopPhone,
     Sleep {
         minutes: u32,
     },
@@ -142,6 +163,7 @@ struct State {
 }
 
 pub struct Hub {
+    pub phones: Arc<Phones>,
     pub dir: PathBuf,
     pub tv_token: String,
     pub base: String,
@@ -188,6 +210,7 @@ impl Hub {
             last_toast: None,
         };
         Self {
+            phones: Phones::new(&dir),
             dir,
             tv_token: config::token(),
             base,
@@ -294,6 +317,7 @@ impl Hub {
         v["screen"] = json!(s.screen);
         v["apps"] = json!(s.config.apps);
         v["videos"] = json!(s.videos);
+        v["phone"] = json!(self.phones.list().iter().map(|f| json!(**f)).collect::<Vec<_>>());
         v["progress"] = json!(s.progress);
         v["sleep_at"] = json!(s.sleep_at);
         v["idle_minutes"] = json!(s.config.idle_minutes);
@@ -322,6 +346,13 @@ impl Hub {
         self.state.lock().unwrap().screen = screen;
         self.changed();
         self.send(Cmd::Home).await;
+    }
+
+    pub async fn show_phone(&self, id: &str) -> Result<(), String> {
+        let f = self.phones.get(id).ok_or("Choose that file again")?;
+        self.phones.fetch_ahead(&f);
+        self.show(Screen::Phone { id: f.id.clone() }).await;
+        Ok(())
     }
 
     async fn play(&self, item: Item) {
@@ -508,6 +539,22 @@ impl Hub {
                 self.video_path(&id).ok_or("That video is gone")?;
                 self.state.lock().unwrap().progress = None;
                 self.show(Screen::Video { id }).await;
+            }
+            // The server takes this one, because it knows which phone is asking.
+            Msg::Offer { .. } => {}
+            Msg::ShowPhone { id } => self.show_phone(&id).await?,
+            Msg::StepPhone { by } => {
+                let Screen::Phone { id } = self.state.lock().unwrap().screen.clone() else { return Ok(()) };
+                let files = self.phones.list();
+                let now = files.iter().position(|f| f.id == id).unwrap_or(0) as i32;
+                match files.get((now + by.signum()).max(0) as usize) {
+                    Some(f) => self.show_phone(&f.id).await?,
+                    None => self.show(Screen::Home).await,
+                }
+            }
+            Msg::StopPhone => {
+                self.phones.clear();
+                self.show(Screen::Home).await;
             }
             Msg::Sleep { minutes } => {
                 self.state.lock().unwrap().sleep_at = (minutes > 0).then(|| unix() + 60 * u64::from(minutes.min(600)));

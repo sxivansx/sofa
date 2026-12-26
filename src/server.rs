@@ -1,14 +1,22 @@
 //! Serves the TV page and the phone remote, and carries messages between them.
 use crate::hub::{Hub, Msg, Role};
+use crate::phone;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::{Router, routing::get};
+use axum::{
+    Router,
+    body::Body,
+    extract::DefaultBodyLimit,
+    routing::{get, post},
+};
+use bytes::Bytes;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
@@ -43,6 +51,8 @@ pub fn router(hub: Arc<Hub>) -> Router {
         .route("/ws", get(socket))
         .route("/media/{id}", get(video))
         .route("/photo/{n}", get(photo))
+        .route("/phone/{id}", get(phone_file))
+        .route("/piece/{request}", post(piece).layer(DefaultBodyLimit::max(phone::PIECE as usize)))
         .fallback(page)
         .with_state(hub)
 }
@@ -98,6 +108,53 @@ async fn photo(
     }
 }
 
+/// A file on a phone, for the TV page.
+async fn phone_file(
+    State(hub): App,
+    ConnectInfo(from): ConnectInfo<SocketAddr>,
+    Path(id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(f) = hub.phones.get(&id).filter(|_| is_tv(&hub, from, &q)) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let size = f.size;
+    let range = headers.get(header::RANGE).and_then(|h| h.to_str().ok());
+    let (status, (start, end)) = match range {
+        None => (StatusCode::OK, (0, size)),
+        Some(r) => match phone::parse_range(r, size) {
+            Some(r) => (StatusCode::PARTIAL_CONTENT, r),
+            None => {
+                return (StatusCode::RANGE_NOT_SATISFIABLE, [(header::CONTENT_RANGE, format!("bytes */{size}"))])
+                    .into_response();
+            }
+        },
+    };
+    let mut r = Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, f.mime)
+        .header(header::CONTENT_LENGTH, end - start)
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::CACHE_CONTROL, "no-store")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    if range.is_some() {
+        r = r.header(header::CONTENT_RANGE, format!("bytes {start}-{}/{size}", end - 1));
+    }
+    let body = Body::from_stream(hub.phones.clone().read(f, start, end));
+    r.body(body).unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+/// A phone sends one piece it was asked for. The code is in a header, which other
+/// websites can't add, and the request number is random and used once.
+async fn piece(State(hub): App, Path(request): Path<String>, headers: HeaderMap, data: Bytes) -> StatusCode {
+    let code = headers.get("x-sofa").and_then(|h| h.to_str().ok()).unwrap_or_default();
+    if hub.role(code) != Some(Role::Host) {
+        return StatusCode::FORBIDDEN;
+    }
+    if hub.phones.deliver(&request, data) { StatusCode::NO_CONTENT } else { StatusCode::GONE }
+}
+
 async fn socket(
     State(hub): App,
     ConnectInfo(from): ConnectInfo<SocketAddr>,
@@ -110,7 +167,7 @@ async fn socket(
     if headers.get(header::ORIGIN).is_some_and(|o| !same(o)) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    up.max_message_size(16 * 1024).on_upgrade(move |ws| serve(ws, hub, from))
+    up.max_message_size(64 * 1024).on_upgrade(move |ws| serve(ws, hub, from))
 }
 
 async fn say(ws: &mut WebSocket, v: Value) -> bool {
@@ -142,13 +199,27 @@ async fn serve(mut ws: WebSocket, hub: Arc<Hub>, from: SocketAddr) {
     {
         return;
     }
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let connection = NEXT.fetch_add(1, Ordering::Relaxed);
+    let (direct, mut direct_rx) = tokio::sync::mpsc::unbounded_channel();
     let mut ping = tokio::time::interval(Duration::from_secs(20));
     loop {
         tokio::select! {
             m = ws.recv() => match m {
                 Some(Ok(Message::Text(t))) => {
                     let Ok(msg) = serde_json::from_str::<Msg>(&t) else { continue };
-                    if let Err(text) = hub.handle(role, msg).await
+                    let result = match msg {
+                        Msg::Offer { files } if role == Role::Host => {
+                            let new = hub.phones.offer(connection, direct.clone(), files);
+                            let first = hub.phones.list().first().map(|f| f.id.clone());
+                            match (new, first) {
+                                (Ok(true), Some(id)) => hub.show_phone(&id).await,
+                                (r, _) => r.map(drop),
+                            }
+                        }
+                        msg => hub.handle(role, msg).await,
+                    };
+                    if let Err(text) = result
                         && !say(&mut ws, json!({"ev": "error", "text": text})).await {
                         break;
                     }
@@ -156,6 +227,7 @@ async fn serve(mut ws: WebSocket, hub: Arc<Hub>, from: SocketAddr) {
                 Some(Ok(Message::Close(_)) | Err(_)) | None => break,
                 Some(Ok(_)) => {}
             },
+            Some(v) = direct_rx.recv() => if !say(&mut ws, v).await { break },
             e = events.recv() => {
                 use tokio::sync::broadcast::error::RecvError;
                 let out = match e {
@@ -178,4 +250,5 @@ async fn serve(mut ws: WebSocket, hub: Arc<Hub>, from: SocketAddr) {
             _ = ping.tick() => if ws.send(Message::Ping(Default::default())).await.is_err() { break },
         }
     }
+    hub.phones.disconnected(connection);
 }

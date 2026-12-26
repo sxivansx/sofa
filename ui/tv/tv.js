@@ -251,31 +251,51 @@ function queueKey(k) {
 
 // ---------- videos on this computer ----------
 const player = $('#player');
-let playing = null;
+let playing = null, stillPhoto = false;
+// Your own videos, and whatever a phone is showing, share one screen.
+const onScreen = () => (S.screen.at === 'video' || S.screen.at === 'phone' ? S.screen.id : null);
 function syncVideo() {
-  const id = S.screen.at === 'video' ? S.screen.id : null;
+  const id = onScreen();
   if (id === playing) return;
-  if (playing) { reportVideo(); player.pause(); player.removeAttribute('src'); player.load(); }
+  if (playing) { reportVideo(); player.pause(); player.removeAttribute('src'); player.load(); $('#photo').removeAttribute('src'); }
   playing = id;
+  stillPhoto = false;
+  $('#video').classList.remove('photo');
   if (!id) return;
-  const v = S.videos.find((x) => x.id === id);
-  $('#video-title').textContent = v ? v.title : '';
-  player.src = `/media/${id}?k=${token}`;
-  player.onloadedmetadata = () => { if (v && v.at) player.currentTime = v.at; };
-  player.play().catch(() => {});
+  const phone = S.screen.at === 'phone';
+  const v = (phone ? S.phone : S.videos).find((x) => x.id === id);
+  $('#video-title').textContent = v ? v.name || v.title : '';
+  $('#video-time').textContent = phone ? 'Getting it from the phone' : '';
+  $('#video .bar i').style.width = 0;
+  const src = `/${phone ? 'phone' : 'media'}/${id}?k=${token}`;
+  if (v && v.kind === 'photo') {
+    stillPhoto = true;
+    $('#video').classList.add('photo');
+    $('#photo').src = src;
+  } else {
+    player.src = src;
+    player.onloadedmetadata = () => { if (v && v.at) player.currentTime = v.at; };
+    player.play().catch(() => {});
+  }
   showInfo();
 }
-const reportVideo = () => playing && player.duration && send({ t: 'progress', id: playing, at: player.currentTime, length: player.duration, playing: !player.paused });
+$('#photo').onerror = () => { if (stillPhoto) { toast("The TV can't show that photo"); send({ t: 'step_phone', by: 1 }); } };
+const finished = () => send(S.screen.at === 'phone' ? { t: 'step_phone', by: 1 } : { t: 'home' });
+const reportVideo = () => playing && S.screen.at === 'video' && player.duration && send({ t: 'progress', id: playing, at: player.currentTime, length: player.duration, playing: !player.paused });
 player.onpause = () => { if (!player.ended) { showInfo(true); reportVideo(); } };
 player.onplay = () => showInfo();
-player.onended = () => { reportVideo(); send({ t: 'home' }); };
-player.onerror = () => { if (playing) { toast("This browser can't play that file"); send({ t: 'home' }); } };
+player.onended = () => { reportVideo(); finished(); };
+player.onerror = () => { if (playing) { toast("The TV can't play that file"); finished(); } };
 player.ontimeupdate = () => {
   $('#video-time').textContent = `${clock(player.currentTime)} of ${clock(player.duration)}`;
   $('#video .bar i').style.width = (player.currentTime / player.duration) * 100 + '%';
 };
 function videoKey(k) {
   if (k === 'Escape') return send({ t: 'home' });
+  if (stillPhoto) {
+    if (k === 'ArrowLeft' || k === 'ArrowRight') send({ t: 'step_phone', by: k === 'ArrowLeft' ? -1 : 1 });
+    return showInfo();
+  }
   if (k === ' ' || k === 'Enter') player.paused ? player.play().catch(() => {}) : player.pause();
   if (k === 'ArrowLeft') player.currentTime -= 10;
   if (k === 'ArrowRight') player.currentTime += 10;
@@ -343,7 +363,7 @@ addEventListener('keydown', (e) => {
   const at = S.screen.at;
   if (at === 'home') homeKey(e.key);
   else if (at === 'queue') queueKey(e.key);
-  else if (at === 'video') videoKey(e.key);
+  else if (at === 'video' || at === 'phone') videoKey(e.key);
   else if (at === 'sleep') send({ t: 'home' });
 });
 addEventListener('resize', () => S && place());

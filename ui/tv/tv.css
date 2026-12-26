@@ -16,7 +16,7 @@ h1 { font: 400 3.4rem/1.1 Display, serif; letter-spacing: -.02em; }
 h2 { font: 400 2rem/1.2 Display, serif; letter-spacing: -.01em; }
 main { position: fixed; inset: 0; visibility: hidden; opacity: 0; transition: opacity .3s, visibility 0s .3s; }
 body[data-screen=home] #home, body[data-screen=app] #home, body[data-screen=queue] #queue,
-body[data-screen=video] #video, body[data-screen=ambient] #ambient, body[data-screen=sleep] #sleep {
+body[data-screen=video] #video, body[data-screen=phone] #video, body[data-screen=ambient] #ambient, body[data-screen=sleep] #sleep {
   visibility: visible; opacity: 1; transition: opacity .3s;
 }
 
@@ -75,6 +75,10 @@ header .clock { color: var(--body); font-variant-numeric: tabular-nums; }
 .titles p { color: var(--body); font-variant-numeric: tabular-nums; }
 .bar { height: .4rem; border-radius: 1rem; background: #45443f; margin: 1rem 0 .8rem; overflow: hidden; }
 .bar i { display: block; height: 100%; width: 0; background: var(--accent); }
+
+#photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: none; }
+#video.photo #photo { display: block; }
+#video.photo video, #video.photo .bar, #video.photo #video-time { display: none; }
 
 /* Clock and photos */
 #ambient { background: #0b0b0a; }

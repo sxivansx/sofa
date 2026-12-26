@@ -24,7 +24,7 @@ const send = (m) => {
 function connect() {
   token = codes[0];
   if (!token) return gate('Scan the code on the TV to connect this phone.');
-  let denied = false;
+  let denied = false, greeted = false;
   ws = new WebSocket(`ws://${location.host}/ws`);
   ws.onopen = () => ws.send(token);
   ws.onmessage = (e) => {
@@ -36,7 +36,8 @@ function connect() {
       if (codes.length) connect(); else gate('That code has expired. Scan the one on the TV now.');
     }
     if (m.ev === 'error') toast(m.text);
-    if (m.ev === 'state') { store.set(m.role, token); S = m; wait = 500; render(); }
+    if (m.ev === 'read') sendPiece(m);
+    if (m.ev === 'state') { store.set(m.role, token); const back = !greeted; greeted = true; S = m; wait = 500; render(); if (back && m.role === 'host') offer(); }
   };
   ws.onclose = () => {
     if (denied) return;
@@ -129,6 +130,29 @@ $('#text').oninput = () => {
 $('#text').onkeydown = (e) => { if (e.key === 'Backspace' && !$('#text').value) send({ t: 'backspace' }); };
 $('#typing').onsubmit = (e) => { e.preventDefault(); send({ t: 'key', k: 'ok' }); typed = $('#text').value = ''; };
 
+// ---------- files on this phone ----------
+// The TV asks for a piece at a time, so a long video starts right away and
+// nothing has to fit in the phone's memory.
+let mine = new Map();
+const offer = () => mine.size && send({ t: 'offer', files: [...mine].map(([id, f]) => ({ id, name: f.name, mime: f.type, size: f.size })) });
+const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+$('#choose').onclick = () => $('#files').click();
+$('#files').onchange = () => {
+  const files = [...$('#files').files].slice(0, 200);
+  $('#files').value = '';
+  if (!files.length) return;
+  mine = new Map(files.map((f) => [newId(), f]));
+  offer();
+};
+$('#stop-phone').onclick = () => { mine = new Map(); send({ t: 'stop_phone' }); };
+async function sendPiece(m) {
+  const f = mine.get(m.id);
+  if (!f) return;
+  try {
+    await fetch(`/piece/${m.request}`, { method: 'POST', headers: { 'x-sofa': token }, body: f.slice(m.start, m.end) });
+  } catch { /* the TV asks again */ }
+}
+
 // ---------- tabs ----------
 function tab(name) {
   for (const t of ['remote', 'apps', 'queue', 'more']) $('#tab-' + t).hidden = t !== name;
@@ -186,6 +210,7 @@ function render() {
   const at = S.screen.at, title = S.now && S.now.title;
   $('#status').textContent = at === 'app' ? `On ${S.screen.name}` : at === 'sleep' ? 'Asleep. Press anything to wake it'
     : at === 'video' ? `Playing ${(S.videos.find((v) => v.id === S.screen.id) || {}).title || 'a video'}`
+    : at === 'phone' ? `Showing ${(S.phone.find((f) => f.id === S.screen.id) || {}).name || 'a file from a phone'}`
     : at === 'queue' ? (title ? `Playing ${title}` : 'Waiting for the first video') : 'On the home screen';
 
   if (changed('apps', S.apps)) {
@@ -197,6 +222,17 @@ function render() {
       li.append(btn('Remove', `Remove ${a.name}`, () => confirm(`Remove ${a.name} from the TV?`) && send({ t: 'remove_app', id: a.id })));
       return li;
     }));
+  }
+  if (changed('phone', [S.phone, S.screen.id])) {
+    const on = S.phone.length > 0;
+    $('#phone-files').replaceChildren(...S.phone.map((f) => {
+      const li = el('li'), b = btn('', '', () => send({ t: 'show_phone', id: f.id })), d = el('div');
+      b.className = 'row'; d.append(el('b', '', f.name));
+      if (f.id === S.screen.id) d.append(el('small', '', 'On the TV now'));
+      b.append(d); li.append(b); return li;
+    }));
+    $('#stop-phone').hidden = !on; $('#files-hint').hidden = !on;
+    $('#files-hint').textContent = 'Keep this page open until a video has had time to copy. Long ones take a few minutes.';
   }
   if (changed('videos', S.videos)) {
     $('#videos').replaceChildren(...(S.videos.length ? S.videos.map((v) => {
