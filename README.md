@@ -1,6 +1,6 @@
-# Adda
+# Sofa
 
-Turns any computer and a spare screen into a TV, with your phone as the remote. *Adda* is Hindi and Bengali for the spot where everyone hangs out.
+Screen Operated From Afar. Turns any computer and a spare screen into a TV, with your phone as the remote.
 
 One small Rust program for Windows, macOS and Linux. It uses the Chrome, Edge, Brave or Chromium you already have as the screen, and your phone needs nothing installed.
 
@@ -10,17 +10,17 @@ One small Rust program for Windows, macOS and Linux. It uses the Chrome, Edge, B
 cargo run --release
 ```
 
-Scan the code on the TV with your phone, on the same Wi-Fi. To open Adda whenever the computer logs in:
+Scan the code on the TV with your phone, on the same Wi-Fi. To open Sofa whenever the computer logs in:
 
 ```bash
-adda autostart on
+sofa autostart on
 ```
 
 ## What it does
 
 - **A TV home screen** you move around with a d-pad.
 - **YouTube's own TV interface**, not the desktop site.
-- **Any website with a d-pad.** Adda adds a focus ring to ordinary sites, and the phone turns into a trackpad for the rest.
+- **Any website with a d-pad.** Sofa adds a focus ring to ordinary sites, and the phone turns into a trackpad for the rest.
 - **Typing from the phone**, straight into whatever is on the TV.
 - **A shared queue.** Guests scan their own code and add YouTube videos. They can't touch anything else, and you can sign them all out with one button.
 - **Your own videos**, which carry on from where you stopped.
@@ -28,7 +28,7 @@ adda autostart on
 
 ## Settings
 
-Most are on the phone. The rest are in the file that `adda config` prints:
+Most are on the phone. The rest are in the file that `sofa config` prints:
 
 | Setting | What it is |
 |---|---|
@@ -44,13 +44,13 @@ Most are on the phone. The rest are in the file that `adda config` prints:
 - On Linux it needs a desktop, or at least a window manager, to go full screen.
 - The first start asks to accept incoming connections on macOS and Windows. The phone can't connect without it.
 - Anyone with the host code can control the TV. Traffic is plain HTTP, so use it on a home network you trust.
-- YouTube's TV interface opens because Adda tells YouTube it is a TV. YouTube could stop that at any time. The queue uses the official embedded player and doesn't depend on it.
+- YouTube's TV interface opens because Sofa tells YouTube it is a TV. YouTube could stop that at any time. The queue uses the official embedded player and doesn't depend on it.
 - Streaming services decide what quality a PC browser gets, and it is often lower than on a real TV.
 - Which video files play depends on the browser. MP4 (H.264) and WebM are safe, and many MKV files aren't.
 
 ## How it works
 
-`adda` serves two web pages, the TV and the remote, and passes messages between them. It starts the browser full screen with its own profile and drives it over the DevTools protocol, so it needs no accessibility permission and works the same on every system.
+`sofa` serves two web pages, the TV and the remote, and passes messages between them. It starts the browser full screen with its own profile and drives it over the DevTools protocol, so it needs no accessibility permission and works the same on every system.
 
 | File | Job |
 |---|---|
