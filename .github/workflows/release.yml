@@ -44,8 +44,25 @@ jobs:
           name: ${{ matrix.file }}
           path: out/${{ matrix.file }}
           if-no-files-found: error
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          KEY: ${{ secrets.ANDROID_KEYSTORE }}
+          SOFA_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          test -n "$KEY" && test -n "$SOFA_KEYSTORE_PASS"
+          export JAVA_HOME=$JAVA_HOME_17_X64 SOFA_KEYSTORE=$RUNNER_TEMP/sofa.jks
+          printf %s "$KEY" | base64 -d > "$SOFA_KEYSTORE"
+          sh android/build.sh out/Sofa.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sofa.apk
+          path: out/Sofa.apk
+          if-no-files-found: error
   publish:
-    needs: build
+    needs: [build, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -57,6 +74,6 @@ jobs:
           merge-multiple: true
       - run: |
           cp scripts/setup-linux.sh out/
-          gh release create "$GITHUB_REF_NAME" out/* --title "Sofa $GITHUB_REF_NAME" --notes "Windows: Sofa.exe. Mac: Sofa-mac.zip. Linux: see the readme."
+          gh release create "$GITHUB_REF_NAME" out/* --title "Sofa $GITHUB_REF_NAME" --notes "Windows: Sofa.exe. Mac: Sofa-mac.zip. Linux: see the readme. Android remote (beta): Sofa.apk."
         env:
           GH_TOKEN: ${{ github.token }}
