@@ -47,6 +47,7 @@ To close Sofa, press Alt+F4, or Cmd+Q on a Mac.
 ![The phone app](site/img/phone.jpg)
 
 - **Play something.** Type a song, a video or a show on your phone and tap it. It plays on the TV.
+- **Race a friend.** Open Hairpin under Games. Each phone turns into a steering wheel and pedals, or a joystick. A friend joins by scanning the code on the TV.
 - **Lie back.** Tap the remote icon for arrows, volume and a trackpad. In the Android app, your phone's own volume buttons work too.
 - **Play from your phone.** Photos, videos and music, straight from your gallery.
 - **Cast.** Sofa shows up in the Cast button of the YouTube app, and in many Android gallery and video apps.
@@ -54,6 +55,14 @@ To close Sofa, press Alt+F4, or Cmd+Q on a Mac.
 - **Watch your own videos.** Anything in the computer's Movies or Videos folder, with subtitles, from where you stopped.
 - **Live TV**, from your own channel list.
 - **When nobody is watching**, it is a clock with your photos and the weather.
+
+![Two phones racing on the TV](site/img/game.jpg)
+
+![The phone as a controller](site/img/controller.jpg)
+
+There are two home screens, one like a TV and one like a games console. Pick yours in Settings on the phone, under **Home screen**.
+
+![The console home screen](site/img/tv-console.jpg)
 
 To make Sofa offer itself when you plug in a TV, open Settings on the phone and set **When it starts** to **Ask when a TV is plugged in**.
 
@@ -71,11 +80,11 @@ Use Sofa on your home Wi-Fi. Anyone with the code on the TV can control it.
 ## Coming next
 
 - An old Android phone as the TV box, in place of the computer
-- Small games on the TV, with two phones as the controllers
+- More games
 
 ## Credits
 
-Shows from [TVmaze](https://www.tvmaze.com) (CC BY-SA). Weather data by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0). Type is Google Sans (OFL). Icons are Material Symbols (Apache 2.0). The Earth photo is by NASA. Logos and show pictures belong to their owners, and Sofa isn't connected with any of them.
+Shows from [TVmaze](https://www.tvmaze.com) (CC BY-SA). Weather data by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0). Type is Google Sans (OFL). Icons are Material Symbols (Apache 2.0). Games are drawn with [three.js](https://threejs.org) (MIT). The Earth photo is by NASA. Logos and show pictures belong to their owners, and Sofa isn't connected with any of them.
 
 Sofa itself is free under the [MIT licence](LICENSE).
 

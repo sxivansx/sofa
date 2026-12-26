@@ -30,7 +30,13 @@ cargo test
 bun scripts/e2e.ts
 ```
 
-The second one runs the real program in a real browser, away from your settings. Add `--more` for the second half and `--online` for the parts that need YouTube. `scripts/linux.Dockerfile` runs them on Linux.
+The second one runs the real program in a real browser, away from your settings. Add `--more` for the second half, `--games` for the console look and a race between two phones, and `--online` for the parts that need YouTube. `scripts/linux.Dockerfile` runs them on Linux.
+
+## Games
+
+Each game is one module in `ui/games`, listed in `ui/games.js` and in `GAMES` in `src/hub.rs`. It gets the players, their input and the volume, and draws into the page.
+
+`ui/games/three.js` is [three.js](https://threejs.org) 0.188.0 (MIT), cut down to what the games use with `bun build entry.js --minify --format=esm`, where `entry.js` only re-exports those names from `three`.
 
 ## Android app
 
