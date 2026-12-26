@@ -155,11 +155,11 @@ struct Browser {
 }
 
 /// Keep a browser open until the user closes it. Crashes are restarted.
-pub async fn run(hub: Arc<Hub>, mut rx: mpsc::Receiver<Cmd>, exe: PathBuf, headless: bool) -> Result<()> {
+pub async fn run(hub: Arc<Hub>, mut rx: mpsc::Receiver<Cmd>, exe: PathBuf, headless: bool, on_tv: bool) -> Result<()> {
     let mut quick_failures = 0;
     loop {
         let started = std::time::Instant::now();
-        let outcome = session(&hub, &mut rx, &exe, headless).await;
+        let outcome = session(&hub, &mut rx, &exe, headless, on_tv).await;
         if matches!(outcome, Ok(true)) {
             return Ok(());
         }
@@ -176,8 +176,8 @@ pub async fn run(hub: Arc<Hub>, mut rx: mpsc::Receiver<Cmd>, exe: PathBuf, headl
 }
 
 /// Returns true when the user closed the browser on purpose.
-async fn session(hub: &Hub, rx: &mut mpsc::Receiver<Cmd>, exe: &Path, headless: bool) -> Result<bool> {
-    let (mut b, mut events) = Browser::launch(hub, exe, headless).await?;
+async fn session(hub: &Hub, rx: &mut mpsc::Receiver<Cmd>, exe: &Path, headless: bool, on_tv: bool) -> Result<bool> {
+    let (mut b, mut events) = Browser::launch(hub, exe, headless, on_tv).await?;
     loop {
         tokio::select! {
             ev = events.recv() => match ev {
@@ -217,7 +217,12 @@ async fn session(hub: &Hub, rx: &mut mpsc::Receiver<Cmd>, exe: &Path, headless: 
 }
 
 impl Browser {
-    async fn launch(hub: &Hub, exe: &Path, headless: bool) -> Result<(Self, mpsc::UnboundedReceiver<Value>)> {
+    async fn launch(
+        hub: &Hub,
+        exe: &Path,
+        headless: bool,
+        on_tv: bool,
+    ) -> Result<(Self, mpsc::UnboundedReceiver<Value>)> {
         let profile = hub.dir.join("browser");
         std::fs::create_dir_all(&profile)?;
         let port_file = profile.join("DevToolsActivePort");
@@ -236,6 +241,10 @@ impl Browser {
         if headless {
             cmd.args(["--headless=new", "--window-size=1920,1080", "--mute-audio"]).arg("about:blank");
         } else {
+            // With two screens, the TV is the one that isn't the laptop's own.
+            if let Some((x, y)) = crate::screens::place(on_tv) {
+                cmd.arg(format!("--window-position={x},{y}"));
+            }
             cmd.arg("--kiosk").arg("--app=about:blank");
         }
         let mut child = cmd
