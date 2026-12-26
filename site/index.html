@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sofa - Turn a spare screen into a smart TV</title>
+<meta name="description" content="Free software that turns any computer and a spare screen into a smart TV, with your phone as the remote.">
+<style>
+body { margin: 0; background: #e4e4df; color: #333; font: 14px/1.6 "Lucida Grande", "Lucida Sans Unicode", Verdana, Arial, sans-serif; }
+#page { width: 880px; max-width: 100%; margin: 24px auto; background: #fff; border: 1px solid #bbb; box-sizing: border-box; }
+#top { background: #2f4a63; color: #fff; padding: 20px 28px; border-bottom: 4px solid #1f3346; }
+#top h1 { margin: 0; font: bold 34px Georgia, "Times New Roman", serif; }
+#top p { margin: 2px 0 0; color: #cfdbe6; }
+#menu { background: #f1f1ec; border-bottom: 1px solid #ccc; padding: 8px 28px; }
+#menu a { margin-right: 18px; }
+#main { padding: 10px 28px 24px; }
+a { color: #1a5a96; } a:hover { color: #b33a00; }
+h2 { font: bold 22px Georgia, "Times New Roman", serif; color: #2f4a63; border-bottom: 1px dotted #aaa; padding-bottom: 4px; margin: 28px 0 12px; }
+h3 { font-size: 15px; margin: 18px 0 4px; }
+img { max-width: 100%; height: auto; box-sizing: border-box; border: 1px solid #aaa; padding: 5px; background: #fff; }
+.note { color: #777; font-size: 12px; text-align: center; margin: 4px 0 0; }
+table { width: 100%; border-collapse: collapse; }
+th, td { border: 1px solid #ccc; padding: 9px 12px; text-align: left; vertical-align: top; } th { background: #f1f1ec; }
+code { background: #f6f6f1; border: 1px solid #ddd; padding: 8px 10px; display: block; overflow-x: auto; font: 13px "Courier New", monospace; }
+#foot { background: #f1f1ec; border-top: 1px solid #ccc; padding: 12px 28px; font-size: 12px; color: #777; }
+</style>
+</head>
+<body>
+<div id="page">
+<div id="top"><h1>Sofa</h1><p>Turn a spare screen into a smart TV</p></div>
+<div id="menu"><a href="#what">What is it?</a> <a href="#download">Download</a> <a href="#start">Getting started</a> <a href="https://github.com/sxivansx/sofa">Source code</a></div>
+<div id="main">
+
+<h2 id="what">What is it?</h2>
+<p>Got an old computer and a monitor nobody uses? Sofa is a free program that turns them into a smart TV. You control it with your phone, and there is no app to install on it.</p>
+<p><img src="img/tv-home.jpg" width="1600" height="900" alt="The Sofa home screen on a TV"></p>
+<p class="note">The home screen</p>
+<ul>
+<li>Type a song or a show on your phone, tap it, and it plays on the TV</li>
+<li>Opens YouTube, Netflix, Prime Video, JioHotstar, Spotify and any other website</li>
+<li>Plays photos, videos and music from your phone</li>
+<li>Works with the Cast button in the YouTube app</li>
+<li>Friends can add videos to a shared queue</li>
+<li>Shows a clock, the weather and your photos when nobody is watching</li>
+</ul>
+<p><img src="img/phone.jpg" width="1300" height="838" alt="The phone app: search, remote and queue"></p>
+<p class="note">On your phone</p>
+
+<h2 id="download">Download</h2>
+<table>
+<tr><th>System</th><th>File</th><th>Notes</th></tr>
+<tr><td>Windows</td><td><a href="https://github.com/sxivansx/sofa/releases/latest/download/Sofa.exe">Sofa.exe</a></td><td>If Windows warns you, click More info, then Run anyway.</td></tr>
+<tr><td>Mac</td><td><a href="https://github.com/sxivansx/sofa/releases/latest/download/Sofa-mac.zip">Sofa-mac.zip</a></td><td>The first time, allow it in System Settings, Privacy &amp; Security, Open Anyway.</td></tr>
+<tr><td>Linux</td><td><a href="https://github.com/sxivansx/sofa/releases/latest/download/sofa-linux">sofa-linux</a></td><td>Ubuntu, Debian and Mint can use the command below instead.</td></tr>
+</table>
+<p>You also need Chrome, Edge, Brave or Chromium. Windows already has Edge.</p>
+<code>wget -qO- https://github.com/sxivansx/sofa/releases/latest/download/setup-linux.sh | sh</code>
+
+<h2 id="start">Getting started</h2>
+<ol>
+<li>Connect the computer to the screen and open Sofa.</li>
+<li>Scan the code on the screen with your phone. Both must be on the same Wi-Fi.</li>
+<li>Type something to play.</li>
+</ol>
+
+</div>
+<div id="foot">Made by Shivansh. Shows from <a href="https://www.tvmaze.com">TVmaze</a>. Logos and show pictures belong to their owners.</div>
+</div>
+</body>
+</html>
