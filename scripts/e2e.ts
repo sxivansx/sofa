@@ -40,6 +40,9 @@ const site = Bun.serve({ port: 0, fetch(r) {
   if (p === "/list.m3u") return new Response(`#EXTM3U\n#EXTINF:-1 group-title="News",Channel One\n${base}/hls/one.m3u8\n#EXTINF:-1,Broken\n${base}/hls/none.m3u8\n`);
   if (p === "/v1/search") return Response.json(r.url.includes("Atlantis") ? {} : { results: [{ name: "Pune", latitude: 18.51957, longitude: 73.85535 }] });
   if (p === "/v1/forecast") return Response.json(r.url.includes("latitude=18.52&") ? { current: { temperature_2m: 23.6, weather_code: 2 }, daily: { temperature_2m_max: [28.4], temperature_2m_min: [14.1] } } : { error: true });
+  if (more && p === "/schedule/web") return Response.json([["Harbour", "Netflix", 9], ["Unlisted", "Some Channel", 99], ["Kites", "Apple TV", 5]].map(([name, on, weight], i) => ({ _embedded: { show: { id: i + 1, name, weight, webChannel: { name: on }, officialSite: `${base}/title/${i + 1}`, genres: ["Drama"], premiered: "2026-01-02", summary: "<p>A <b>quiet</b> town.</p>" } } })));
+  if (more && p.endsWith("/images")) return Response.json([{ type: "background", resolutions: { original: { url: `${base}/wide.jpg`, width: 1920 } } }]);
+  if (p === "/wide.jpg") return new Response(Bun.file(join(import.meta.dir, "../ui/img/earth.jpg")));
   if (p === "/events") return r.text().then((t) => { told.push(t); return new Response(""); });
   const html = (b: string) => new Response(`<!doctype html><title>${p}</title><body style="margin:40px;font:30px sans-serif">${b}`, { headers: { "content-type": "text/html" } });
   if (p === "/") return html(`<input id=q style="width:600px;height:50px"><div style="display:grid;grid-template-columns:repeat(4,300px);gap:30px;margin-top:40px">${[...Array(24)].map((_, i) => `<a href="/film/${i}" style="height:180px;background:#ccc">Film ${i}</a>`).join("")}</div><button onclick="window.open('/popup')" style="margin-top:30px">Popup</button><script>onkeydown=e=>{window.last=e.key}</script>`);
@@ -47,16 +50,11 @@ const site = Bun.serve({ port: 0, fetch(r) {
 } });
 const base = `http://127.0.0.1:${site.port}`;
 const inDocker = existsSync("/.dockerenv");
-// Stands in for UxPlay: says what the real one says, when the test asks it to.
-const says = join(home, "says"), fakeUx = join(home, "uxplay");
-writeFileSync(says, "");
-writeFileSync(fakeUx, `#!/bin/sh\necho "Initialized server socket(s)" > "${says}"\nexec tail -n +1 -f "${says}"\n`, { mode: 0o755 });
 writeFileSync(join(home, "config.toml"), `name = "Shivansh"
 port = ${port}
 listen = "${inDocker ? "0.0.0.0" : "127.0.0.1"}"
 host_token = "${HOST}"
 guest_token = "${GUEST}"
-uxplay = ${JSON.stringify(fakeUx)}
 media_dirs = [${JSON.stringify(join(home, "films"))}]
 browser_args = ${inDocker ? '["--no-sandbox", "--disable-dev-shm-usage"]' : "[]"}
 [[apps]]
@@ -78,7 +76,7 @@ url = "http://127.0.0.1:1/"
 `);
 
 const bin = process.env.SOFA ?? "target/debug/sofa";
-const sofa = Bun.spawn(process.env.WINDOW ? [bin] : [bin, "--headless"], { env: { ...process.env, SOFA_HOME: home, SOFA_WEATHER: base }, stderr: "inherit", stdout: "ignore" });
+const sofa = Bun.spawn(process.env.WINDOW ? [bin] : [bin, "--headless"], { env: { ...process.env, SOFA_HOME: home, SOFA_WEATHER: base, SOFA_SHOWS: base }, stderr: "inherit", stdout: "ignore" });
 let failed = 0, passed = 0;
 setTimeout(() => { console.log("FAIL took longer than 75 seconds"); sofa.kill(); setTimeout(() => process.exit(1), 5000); }, 75000);
 const cleanup = async () => { sofa.kill(); await Promise.race([sofa.exited, Bun.sleep(6000)]); site.stop(true); rmSync(home, { recursive: true, force: true }); };
@@ -205,7 +203,12 @@ try {
   const fits = () => run(ph, "document.documentElement.scrollWidth <= innerWidth");
   await check("the seek bar shows on the phone", () => run(ph, "!playing.hidden && $('#len').textContent === '1:00' && +seek.value >= 20")); await check("and fits", fits); await shot(ph, "phone-playing");
   me.send({ t: "home" }); await until(async () => (await at()) === "home");
-  await run(ph, "$('#see').click()"); await check("the phone shows the TV", () => run(ph, "$('#tv-picture').naturalWidth === 960")); await shot(ph, "phone-see");
+  await check("the phone opens on Watch, with real logos", () => run(ph, "(() => { const known = S.apps.filter((a) => (brand(a.url) || {}).logo).length, drawn = [...document.querySelectorAll('#apps img.brand')].filter((i) => i.naturalWidth).length; return document.body.dataset.tab === 'apps' && known > 0 && drawn === known; })()"));
+  await check("the phone lists new shows with pictures", () => run(ph, "[...document.querySelectorAll('#shows button')].map((b) => b.textContent).join() === 'Harbour,Kites' && [...document.querySelectorAll('#shows button')].every((b) => b.style.background.includes('blob:'))")); await shot(ph, "phone-watch");
+  await check("so does the TV", () => run(tv, "[...document.querySelectorAll('.row h3')].some((h) => h.textContent === 'New on streaming')"));
+  me.send({ t: "autostart", how: "ask" }); await check("the start option is kept", () => me.state.autostart === "ask");
+  me.send({ t: "sounds", on: false }); await check("TV sounds can be turned off", () => me.state.sounds === false); me.send({ t: "sounds", on: true });
+  await run(ph, "tab('remote')"); await run(ph, "$('#see').click()"); await check("the phone shows the TV", () => run(ph, "$('#tv-picture').naturalWidth === 960")); await shot(ph, "phone-see");
   const spot = JSON.parse(await run(tv, "(()=>{const b=[...document.querySelectorAll('.tile')].find(t=>t.innerText==='Film site').getBoundingClientRect();return JSON.stringify([(b.x+b.width/2)/innerWidth,(b.y+b.height/2)/innerHeight])})()"));
   me.send({ t: "tap", x: spot[0], y: spot[1] }); await check("tapping the picture opens what is there", async () => (await url()) === base + "/");
   me.send({ t: "say", text: "Dinner <b>is</b> ready" }); await check("a message shows on top of an app", () => run(tv, "document.getElementById('__sofa_note')?.textContent === 'Dinner <b>is</b> ready'")); await shot(tv, "tv-note");
@@ -296,20 +299,11 @@ try {
   await call("Page.navigate", { url: `http://127.0.0.1:${port}/#${HOST}` }, ph);
   await check("the phone page connects and hides its code", () => run(ph, "!app.hidden && location.hash === ''"));
   const fits = () => run(ph, "document.documentElement.scrollWidth <= innerWidth");
-  await check("remote fits the phone", fits); await shot(ph, "phone-remote");
+  await run(ph, "tab('remote')"); await check("remote fits the phone", fits); await shot(ph, "phone-remote");
   const tap = async (sel: string) => { const [x, y] = await run(ph, `(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, ph); };
   me.key("back"); await until(async () => (await on()).startsWith("Goa"));
   await tap("[data-k=down]"); await check("tapping the phone moves the TV once", async () => (await on()) === "YouTube"); if (failed) console.log("     focus:", await on(), await run(tv, "JSON.stringify([focus, pairing, ambient, S.screen])"), "phone:", await run(ph, "ws.readyState+' '+$('#toast').textContent"));
   for (const t of ["apps", "queue", "more"]) { await tap(`[data-tab=${t}]`); await Bun.sleep(150); await check(`${t} tab fits the phone`, fits); await shot(ph, "phone-" + t); }
-  // The phone's own Screen Mirroring.
-  await check("mirroring is ready", () => me.state.mirror === "ready");
-  me.send({ t: "play_video", id: me.state.videos[0].id }); await until(async () => (await at()) === "video");
-  writeFileSync(says, "connection request from iPhone (iPhone15,2) with deviceID = AA\n", { flag: "a" });
-  await check("a mirrored phone stops what was playing", async () => me.state.mirror === "showing" && (await at()) === "home");
-  writeFileSync(says, "Open connections: 0\n", { flag: "a" }); await check("it notices when the phone leaves", () => me.state.mirror === "ready");
-  writeFileSync(says, "connection request from iPhone (iPhone15,2) with deviceID = AA\n", { flag: "a" }); await until(() => me.state.mirror === "showing");
-  me.send({ t: "home" }); await check("Home closes the mirrored screen", () => me.state.mirror !== "showing");
-  await check("and it is soon ready again", () => me.state.mirror === "ready");
 
   // Files that are on the phone.
   const photoFile = join(home, "beach.png"), clip = join(home, "films/Goa.Trip.2024.1080p.webm");
