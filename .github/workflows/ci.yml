@@ -16,9 +16,18 @@ jobs:
       - run: cargo test --locked
       - run: cargo clippy --locked -- -D warnings
       - run: cargo build --release --locked
+      # One file that runs on any Linux, however old its libraries are.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --locked --target x86_64-unknown-linux-musl
+          cp target/x86_64-unknown-linux-musl/release/sofa target/release/sofa
+          cp scripts/setup-linux.sh target/release/
       - uses: actions/upload-artifact@v4
         with:
           name: sofa-${{ matrix.os }}
           path: |
             target/release/sofa
             target/release/sofa.exe
+            target/release/setup-linux.sh
