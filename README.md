@@ -47,7 +47,10 @@ To close Sofa, press Alt+F4, or Cmd+Q on a Mac.
 ![The phone app](site/img/phone.jpg)
 
 - **Play something.** Type a song, a video or a show on your phone and tap it. It plays on the TV.
-- **Play your games.** Games you installed from Steam, Epic, GOG, Ubisoft, Rockstar or Xbox show up by themselves. Missing one? Add it in Settings on the phone, under **Games**. Play with a keyboard or a game controller, and press Home on the phone to come back.
+- **Play your games.** Games you installed from Steam, Epic, GOG, Ubisoft, Rockstar or Xbox show up by themselves. Missing one? Add it in Settings on the phone, under **Games**. Play with a keyboard or a game controller. To come back, press Home on the phone, or on Windows hold Back and Start on the controller.
+- **Use a game controller as the remote.** Plug one in and move around with it, in Sofa and in your apps.
+- **Sign in without the fuss.** When the TV shows a box to type in, your phone is ready to type, with Next and Previous to move between boxes.
+- **Change the computer's settings.** Open Wi-Fi, Bluetooth, display and sound from the TV or the phone. On a Mac, allow Sofa under Accessibility first, and on Linux install `xdotool`.
 - **Get free games.** Pick one under **Get games**, such as SuperTuxKart or 0 A.D., and Sofa downloads it. On a Mac this needs [Homebrew](https://brew.sh), and on Linux it needs Flatpak.
 - **Lie back.** Tap the remote icon for arrows, volume and a trackpad. In the Android app, your phone's own volume buttons work too.
 - **Play from your phone.** Photos, videos and music, straight from your gallery.

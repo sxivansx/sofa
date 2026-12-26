@@ -33,6 +33,8 @@ if ! browser >/dev/null; then
   fi
 fi
 
+# The phone moves the mouse with this, outside of Sofa.
+command -v xdotool >/dev/null || sudo apt-get install -y xdotool || true
 # Sofa downloads free games with this.
 command -v flatpak >/dev/null || sudo apt-get install -y flatpak || true
 
