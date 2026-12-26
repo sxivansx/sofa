@@ -32,7 +32,14 @@ bun scripts/e2e.ts
 
 The second one runs the real program in a real browser, away from your settings. Add `--more` for the second half, `--games` for the console look and a race between two phones, and `--online` for the parts that need YouTube. `scripts/linux.Dockerfile` runs them on Linux.
 
-## Games
+## Installed games
+
+`src/installed.rs` finds and opens games, and `src/installed.ps1` asks Windows about them. `src/store.rs` lists the free ones and downloads them with winget, Flathub or Homebrew. A game's name is sent to Steam's shop to find its picture. `scripts/windows-game.ts` tries all of this on a real Windows desktop.
+
+## Hairpin
+
+This isn't on the home screen. It is there to try the phone's controller with.
+
 
 Each game is one module in `ui/games`, listed in `ui/games.js` and in `GAMES` in `src/hub.rs`. It gets the players, their input and the volume, and draws into the page.
 

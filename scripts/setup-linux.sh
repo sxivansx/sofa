@@ -33,6 +33,9 @@ if ! browser >/dev/null; then
   fi
 fi
 
+# Sofa downloads free games with this.
+command -v flatpak >/dev/null || sudo apt-get install -y flatpak || true
+
 say "Installing Sofa"
 mkdir -p "$HOME/.local/bin"
 if [ -z "${bin:-}" ]; then
