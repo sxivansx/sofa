@@ -215,6 +215,7 @@ try {
   me.send({ t: "sounds", on: false }); await check("TV sounds can be turned off", () => me.state.sounds === false); me.send({ t: "sounds", on: true });
   const pair = (body: string, app = "app") => fetch(`http://127.0.0.1:${port}/pair`, { method: "POST", headers: { "x-sofa": app }, body });
   await check("a phone can tell this is a TV", async () => (await (await fetch(`http://127.0.0.1:${port}/hello`)).text()) === "sofa-tv");
+  await check("the Home Screen icon is there", async () => { const r = await fetch(`http://127.0.0.1:${port}/icon.png`); return r.status === 200 && r.headers.get("content-type") === "image/png"; });
   await check("pairing is for the app only", async () => (await pair("", "")).status === 403); await pair("");
   await check("the TV shows a code for a new phone", () => run(tv, "/^\\d{4}$/.test($('#code p').textContent) && $('#code').classList.contains('on')")); await shot(tv, "tv-code");
   await check("the right digits pair it, once", async () => { const c = await run(tv, "$('#code p').textContent"); return (await (await pair(c)).text()) === HOST && (await pair(c)).status === 403; });
@@ -351,6 +352,7 @@ try {
   await check("scanning the guest code keeps the owner's remote", () => run(ph, "S && S.role === 'host' && location.hash === ''"));
   await run(ph, "localStorage.clear()"); await call("Page.navigate", { url: "about:blank" }, ph);
   await call("Page.navigate", { url: `http://127.0.0.1:${port}/#${GUEST}` }, ph);
+  await check("a guest sees no remote or settings", () => run(ph, "S?.role === 'guest' && [...document.querySelectorAll('header .cap')].every((b) => !b.offsetParent)"));
   await check("guest page shows only the queue", () => run(ph, "S && S.role === 'guest' && getComputedStyle(document.querySelector('nav')).display === 'none'")); await shot(ph, "phone-guest");
 
   }
