@@ -47,6 +47,7 @@ const site = Bun.serve({ port: 0, fetch(r) {
   if (p === "/results") return new Response(`<script>var ytInitialData = ${JSON.stringify({ x: ["aqz-KE-bpKQ", "jNQXAC9IVRw"].map((videoId, i) => ({ videoRenderer: { videoId, title: { runs: [{ text: `Song ${i + 1}` }] }, ownerText: { runs: [{ text: "A band" }] }, lengthText: { simpleText: "3:21" } } })) })};</script>`);
   if (p === "/search/shows") return Response.json([{ show: { id: 9, name: "Lofi Nights", webChannel: { name: "Netflix" }, officialSite: `${base}/title/9` } }]);
   if (p.startsWith("/steam/apps/")) return p.includes("/271590/") ? new Response(Bun.file(join(import.meta.dir, "../ui/games/hairpin.jpg"))) : new Response("", { status: 404 });
+  if (p.startsWith("/api/v2/appstream/")) return Response.json({ screenshots: [{ sizes: [{ width: "1920", src: `${base}/wide.jpg` }] }] });
   if (p === "/wide.jpg") return new Response(Bun.file(join(import.meta.dir, "../ui/img/earth.jpg")));
   if (p === "/events") return r.text().then((t) => { told.push(t); return new Response(""); });
   if (p === "/song") return new Response(`<!doctype html><title>song</title><video id=v src="/cast.webm" loop autoplay></video><video id=m src="/cast.webm" loop muted autoplay></video><script>window.hidden_ = new Audio("/cast.webm"); hidden_.loop = true; hidden_.play(); v.volume = .8;</script>`, { headers: { "content-type": "text/html" } });
@@ -141,7 +142,7 @@ try {
   if (games) {
   // Two phones race each other.
   me.send({ t: "home" }); await until(async () => (await at()) === "home");
-  me.send({ t: "look", how: "console" }); await check("the console look opens on the games", () => run(tv, "document.body.dataset.look === 'console' && document.querySelector('#title').textContent === 'Hairpin' && document.querySelector('#go').textContent === 'Play'")); await shot(tv, "tv-console");
+  me.send({ t: "look", how: "console" }); await check("the console look opens on games to get", () => run(tv, "document.body.dataset.look === 'console' && document.querySelector('#title').textContent === 'SuperTuxKart' && document.querySelector('#go').textContent === 'Get'")); await shot(tv, "tv-console");
   const mate = phone(GUEST); await until(() => mate.state);
   mate.send({ t: "look", how: "tv" }); mate.send({ t: "open_game", id: "hairpin" }); await Bun.sleep(400);
   await check("guests can't start a game or change the look", () => me.state.screen.at === "home" && me.state.look === "console");
@@ -177,6 +178,11 @@ try {
   me.key("ok"); await check("OK opens one", async () => (await at()) === "program" && me.state.screen.name === "Grand Theft Auto V"); await Bun.sleep(500); await shot(tv, "tv-starting");
   await check("Sofa gets out of the way", async () => (await state()) === "minimized", 12000);
   me.send({ t: "home" }); await check("home brings Sofa back", async () => (await state()) === "fullscreen" && me.state.screen.at === "home" && (await at()) === "home");
+  const kart = () => me.state.free.find((g: any) => g.id === "supertuxkart");
+  await check("free games have pictures", () => kart()?.art, 15000);
+  friend.send({ t: "get_game", id: "supertuxkart" }); me.send({ t: "get_game", id: "nope" }); await Bun.sleep(200); await check("a guest can't download one", () => !kart().busy);
+  me.send({ t: "get_game", id: "supertuxkart" }); await check("getting one says so", () => kart().busy && run(tv, "!!document.querySelector('.tile.busy')"));
+  await check("and says when it fails", async () => !kart().busy && (await run(tv, "document.querySelector('#toast').textContent")) === "SuperTuxKart didn't download");
   me.send({ t: "remove_game", id: gta }); await check("a game can be taken off", () => names() === "Zed's <b>Quest</b>");
   const more_ = async () => (await fetch(`http://127.0.0.1:${port}/programs`, { headers: { "x-sofa": HOST } })).json();
   await check("and is then offered with the other programs", async () => (await more_()).map((p: any) => p.name).join() === "Grand Theft Auto V,Extra program");

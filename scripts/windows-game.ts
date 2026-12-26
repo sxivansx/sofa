@@ -50,6 +50,12 @@ await check("without starting a second one", () => playing() === 1, 1);
 await Bun.sleep(50000);
 Bun.spawnSync(["taskkill", "/im", "PlayGTAV.exe"]);
 await check("Sofa comes back by itself when the game closes", () => front() === "Sofa" && state.screen.at === "home", 25); picture("4-closed");
+// A real download, from Windows's own library, all the way to playing it.
+await check("free games are on offer", () => state.free.length > 5, 5);
+send({ t: "get_game", id: "supertux" }); await check("SuperTux starts downloading", () => state.free.find((g: any) => g.id === "supertux")?.busy, 5);
+await check("and turns up with the installed games", () => state.installed.some((g: any) => g.name.startsWith("SuperTux")), 240);
+const tux = () => state.installed.find((g: any) => g.name.startsWith("SuperTux"));
+if (tux()) { send({ t: "open_installed", id: tux().id }); await check("it opens in front", () => /^SuperTux/.test(front()), 40); await Bun.sleep(4000); picture("5-supertux"); send({ t: "home" }); await check("and home still works", () => front() === "Sofa"); }
 sofa.kill();
 console.log(failed ? `${failed} failed` : "all good");
 process.exit(failed ? 1 : 0);
