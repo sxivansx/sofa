@@ -1,14 +1,15 @@
 // Drives a real Sofa with a real browser, headless, away from your settings.
 //   bun scripts/e2e.ts            everything that works offline
+//   bun scripts/e2e.ts --more     casting, subtitles, seeing the TV on the phone and so on
 //   bun scripts/e2e.ts --online   only the YouTube parts
-// The two are independent, so run them at the same time.
+// They are independent, so run them at the same time.
 //   WINDOW=1                      in a real full-screen window
 //   SHOTS=dir                     save screenshots there
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "fs";
 import { tmpdir, networkInterfaces } from "os";
 import { join } from "path";
 
-const online = process.argv.includes("--online");
+const online = process.argv.includes("--online"), more = process.argv.includes("--more");
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const home = mkdtempSync(join(tmpdir(), "sofa-e2e-"));
@@ -18,9 +19,21 @@ mkdirSync(join(home, "films"));
 const ff = Bun.spawnSync(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:d=60:r=5", "-c:v", "libvpx", "-b:v", "200k", "-deadline", "realtime", join(home, "films/Goa.Trip.2024.1080p.webm")]);
 if (ff.exitCode) throw new Error("the test needs ffmpeg");
 
+if (more) {
+  const film = join(home, "films/Goa.Trip.2024.1080p.webm");
+  for (const e of ["Dark.S01E01", "Dark.S01E02"]) copyFileSync(film, join(home, `films/${e}.webm`));
+  writeFileSync(join(home, "films/Dark.S01E01.en.srt"), "1\r\n00:00:00,000 --> 00:00:50,000\r\nHello from the subtitles\r\n");
+}
+
 // An ordinary website: a grid of links, a search box, a popup and a second page.
+const told: string[] = [];
 const site = Bun.serve({ port: 0, fetch(r) {
   const p = new URL(r.url).pathname;
+  if (p === "/cast.webm") {
+    const f = Bun.file(join(home, "films/Goa.Trip.2024.1080p.webm")), from = Number(r.headers.get("range")?.match(/bytes=(\d+)/)?.[1] ?? 0);
+    return new Response(f.slice(from), { status: 206, headers: { "content-type": "video/webm", "accept-ranges": "bytes", "content-range": `bytes ${from}-${f.size - 1}/${f.size}` } });
+  }
+  if (p === "/events") return r.text().then((t) => { told.push(t); return new Response(""); });
   const html = (b: string) => new Response(`<!doctype html><title>${p}</title><body style="margin:40px;font:30px sans-serif">${b}`, { headers: { "content-type": "text/html" } });
   if (p === "/") return html(`<input id=q style="width:600px;height:50px"><div style="display:grid;grid-template-columns:repeat(4,300px);gap:30px;margin-top:40px">${[...Array(24)].map((_, i) => `<a href="/film/${i}" style="height:180px;background:#ccc">Film ${i}</a>`).join("")}</div><button onclick="window.open('/popup')" style="margin-top:30px">Popup</button><script>onkeydown=e=>{window.last=e.key}</script>`);
   return html(`<h1>${p}</h1><a href="/">Back to start</a>`);
@@ -113,6 +126,78 @@ try {
   let me = phone(HOST);
   await check("phone connects as host", () => me.state?.role === "host");
   await check("the pairing panel goes away", () => run(tv, "!document.querySelector('#pair').classList.contains('on')"));
+  if (more) {
+  const web = `http://127.0.0.1:${port}`;
+  const text = async (path: string, init?: any) => { const r = await fetch(web + path, init); return { status: r.status, body: await r.text(), head: r.headers }; };
+
+  // YouTube's Cast button. The page itself needs the internet, so that is in --online.
+  const dev = await text("/upnp/dial.xml");
+  await check("a phone can read what the TV is", () => dev.head.get("application-url") === `${web}/apps` && dev.body.includes("<friendlyName>Sofa<"));
+  const yt = await text("/apps/YouTube"); await check("YouTube is on offer and not running", () => yt.body.includes("<state>stopped</state>"));
+  const other = await text("/apps/Netflix"); await check("other apps aren't", () => other.status === 404);
+  const evil = await text("/apps/YouTube", { method: "POST", body: "v=1", headers: { origin: "https://evil.example" } }); await check("a website can't cast", () => evil.status === 403);
+  const odd = await text("/apps/YouTube", { method: "POST", body: "a#b c" }); await check("an odd request is refused", () => odd.status === 400);
+
+  // Being found on the network. Only the container listens there.
+  if (inDocker) for (const [st, file] of [["urn:dial-multiscreen-org:service:dial:1", "dial.xml"], ["urn:schemas-upnp-org:device:MediaRenderer:1", "renderer.xml"]]) {
+    let got = ""; const u = await Bun.udpSocket({ socket: { data: (_s, d) => { got += d.toString(); } } });
+    u.send(`M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 1\r\nST: ${st}\r\n\r\n`, 1900, "239.255.255.250");
+    await check(`a phone finds ${file} on the network`, async () => { const l = got.match(/LOCATION: (\S+)/)?.[1]; return !!l && l.endsWith(file) && (await fetch(l)).ok; }); u.close();
+  }
+
+  // DLNA, the way a gallery app does it.
+  const soap = async (svc: string, name: string, args: any = {}, extra: any = {}) => { const esc = (v: any) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return text(`/upnp/control/${svc}`, { method: "POST", headers: { soapaction: `"urn:schemas-upnp-org:service:X:1#${name}"`, ...extra }, body: `<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:${name} xmlns:u="x">${Object.entries(args).map(([k, v]) => `<${k}>${esc(v)}</${k}>`).join("")}</u:${name}></s:Body></s:Envelope>` }); };
+  const ren = await text("/upnp/renderer.xml"), avt = await text("/upnp/avt.xml");
+  await check("the player describes itself", () => ren.body.includes("MediaRenderer:1") && avt.body.includes("SetAVTransportURI"));
+  for (const [name, x] of [["renderer", ren], ["avt", avt], ["dial", dev]] as const) { const bad = await run(tv, `new DOMParser().parseFromString(${JSON.stringify(x.body)}, "text/xml").querySelectorAll("parsererror").length`); await check(`${name} description is valid`, () => bad === 0); }
+  const sub = await text("/upnp/event/avt", { method: "SUBSCRIBE", headers: { callback: `<${base}/events>`, nt: "upnp:event" } }); await check("an app can follow along", () => sub.status === 200 && !!sub.head.get("sid") && told.some((t) => t.includes("NO_MEDIA_PRESENT")));
+  const stolen = await text("/upnp/event/avt", { method: "SUBSCRIBE", headers: { callback: "<http://10.1.2.3/x>", nt: "upnp:event" } }); await check("but not send news elsewhere", () => stolen.status === 412);
+  const early = await soap("avt", "Play", { InstanceID: 0 }); await check("nothing to play yet", () => early.status === 500 && early.body.includes("<errorCode>701<"));
+  const js = await soap("avt", "SetAVTransportURI", { InstanceID: 0, CurrentURI: "javascript:alert(1)" }); await check("a script address is refused", () => js.status === 500);
+  await soap("avt", "SetAVTransportURI", { InstanceID: 0, CurrentURI: `${base}/cast.webm`, CurrentURIMetaData: "<DIDL-Lite><item><dc:title>Tom &amp; Jerry</dc:title><upnp:class>object.item.videoItem</upnp:class></item></DIDL-Lite>" });
+  await soap("avt", "Play", { InstanceID: 0, Speed: 1 });
+  await check("a cast video plays", async () => (await at()) === "cast" && (await run(tv, "player.currentTime")) > 0.2 && (await run(tv, "$('#video-title').textContent")) === "Tom & Jerry");
+  const info = async (n: string, k: string) => (await soap("avt", n, { InstanceID: 0 })).body.match(new RegExp(`<${k}>(.*?)<`))?.[1];
+  await check("the app sees it playing", async () => (await info("GetTransportInfo", "CurrentTransportState")) === "PLAYING" && (await info("GetPositionInfo", "TrackDuration")) === "0:01:00");
+  await soap("avt", "Seek", { InstanceID: 0, Unit: "REL_TIME", Target: "0:00:30" }); await check("the app can seek", async () => (await run(tv, "player.currentTime")) >= 30 && (await info("GetPositionInfo", "RelTime"))! >= "0:00:30");
+  await soap("avt", "Pause", { InstanceID: 0 }); await check("and pause", async () => (await run(tv, "player.paused")) && (await info("GetTransportInfo", "CurrentTransportState")) === "PAUSED_PLAYBACK");
+  await check("news reached the app", () => told.some((t) => t.includes("PAUSED_PLAYBACK")));
+  await soap("rc", "SetVolume", { InstanceID: 0, Channel: "Master", DesiredVolume: 40 }); await check("and set the volume", async () => Math.abs((await run(tv, "player.volume")) - 0.4) < 0.01);
+  await soap("avt", "Stop", { InstanceID: 0 }); await check("and stop", async () => (await at()) === "home" && (await info("GetTransportInfo", "CurrentTransportState")) === "STOPPED");
+
+  // Subtitles and episodes.
+  const dark = me.state.videos.find((v: any) => v.title === "Dark S01E01");
+  me.send({ t: "play_video", id: dark.id });
+  await check("subtitles show", () => run(tv, "player.textTracks[0]?.mode === 'showing' && player.textTracks[0].activeCues?.[0]?.text === 'Hello from the subtitles'"));
+  await shot(tv, "tv-subtitles");
+  me.send({ t: "subtitles" }); await check("and can be turned off", () => run(tv, "player.textTracks[0].mode === 'hidden'"));
+  me.send({ t: "seek", at: 59 }); await check("the next episode starts by itself", async () => (await run(tv, "$('#video-title').textContent")) === "Dark S01E02" && (await run(tv, "player.currentTime")) > 0.1);
+  me.send({ t: "seek", at: 20 }); await check("the phone can seek", async () => (await run(tv, "player.currentTime")) >= 20 && me.state.progress[0] >= 20);
+
+  // Seeing the TV on the phone.
+  const noShot = await text("/screen", { headers: { "x-sofa": GUEST } }); await check("a guest can't look at the TV", () => noShot.status === 403);
+  const pic = await fetch(web + "/screen", { headers: { "x-sofa": HOST } }); const jpeg = new Uint8Array(await pic.arrayBuffer()); await check("the owner can", () => pic.status === 200 && jpeg[0] === 0xff && jpeg.length > 2000);
+  const { targetId } = await call("Target.createTarget", { url: "about:blank" }); const ph = await attach(targetId);
+  await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, ph);
+  await call("Page.navigate", { url: `${web}/#${HOST}` }, ph); await until(() => run(ph, "!app.hidden"));
+  const fits = () => run(ph, "document.documentElement.scrollWidth <= innerWidth");
+  await check("the seek bar shows on the phone", () => run(ph, "!playing.hidden && $('#len').textContent === '1:00' && +seek.value >= 20")); await check("and fits", fits); await shot(ph, "phone-playing");
+  me.send({ t: "home" }); await until(async () => (await at()) === "home");
+  await run(ph, "$('#see').click()"); await check("the phone shows the TV", () => run(ph, "$('#tv-picture').naturalWidth === 960")); await shot(ph, "phone-see");
+  const spot = JSON.parse(await run(tv, "(()=>{const b=[...document.querySelectorAll('.tile')].find(t=>t.innerText==='Film site').getBoundingClientRect();return JSON.stringify([(b.x+b.width/2)/innerWidth,(b.y+b.height/2)/innerHeight])})()"));
+  me.send({ t: "tap", x: spot[0], y: spot[1] }); await check("tapping the picture opens what is there", async () => (await url()) === base + "/");
+  me.send({ t: "say", text: "Dinner <b>is</b> ready" }); await check("a message shows on top of an app", () => run(tv, "document.getElementById('__sofa_note')?.textContent === 'Dinner <b>is</b> ready'")); await shot(tv, "tv-note");
+  me.send({ t: "home" }); await until(async () => (await at()) === "home");
+  me.send({ t: "say", text: "Dinner is ready" }); await check("and on the home screen", () => run(tv, "$('#say').classList.contains('on') && $('#say').textContent === 'Dinner is ready'")); await Bun.sleep(400); await shot(tv, "tv-say");
+  for (const t of ["apps", "more"]) { await run(ph, `tab('${t}')`); await check(`${t} still fits`, fits); }
+  const pal = phone(GUEST); await until(() => pal.state); for (const m of [{ t: "say", text: "x" }, { t: "tap", x: 0, y: 0 }, { t: "power", what: "off" }, { t: "seek", at: 1 }]) pal.send(m);
+  await check("guests can do none of this", () => pal.errors.length === 4);
+  await call("Target.activateTarget", { targetId: tvId });
+  // A game controller, as the browser reports one.
+  await run(tv, "navigator.getGamepads = () => [{ buttons: [...Array(16)].map((_, i) => ({ pressed: i === 15 && window.press })), axes: [0, 0] }]; focus.row = grid.findIndex((r) => r.key === 'apps'); focus.cols = {}; place(); dispatchEvent(new Event('gamepadconnected')); window.press = true; setTimeout(() => (window.press = false), 120)");
+  await check("a game controller moves the focus once", async () => (await run(tv, "focus.cols.apps")) === 1);
+  } else {
   if (!online) {
   const bad = phone("c".repeat(32)); await check("a wrong code is refused", () => bad.denied && !bad.state);
   const res = await fetch(`http://127.0.0.1:${port}/media/${me.state.videos[0].id}?k=${HOST}`, { signal: AbortSignal.timeout(5000) });
@@ -242,7 +327,11 @@ try {
     me.send({ t: "open_app", id: "yt" });
     await check("YouTube opens as a TV app", async () => (await url()).startsWith("https://www.youtube.com/tv") && (await run(tv, "document.title")) === "YouTube on TV" && (await run(tv, "document.body.innerText.length")) > 50, 20000);
     await shot(tv, "tv-youtube");
-    me.send({ t: "home" });
+    me.send({ t: "home" }); await until(async () => (await at()) === "home");
+    const web = `http://127.0.0.1:${port}/apps/YouTube`;
+    const cast = await fetch(web, { method: "POST", body: "pairingCode=0b7e7d6c-1111-2222-3333-444455556666&theme=cl", headers: { "content-type": "text/plain" } });
+    await check("YouTube's Cast button opens the TV app", async () => cast.status === 201 && (await url()).startsWith("https://www.youtube.com/tv") && (await run(tv, "document.title")) === "YouTube on TV" && (await (await fetch(web)).text()).includes("<state>running<"), 20000);
+    await fetch(web + "/run", { method: "DELETE" });
     await check("home puts the normal browser identity back", async () => (await at()) === "home" && (await run(tv, "navigator.userAgent")).includes("Chrome"));
   } else { me.send({ t: "remove", id: me.state.queue[0].id }); me.send({ t: "remove", id: me.state.queue[1].id }); me.send({ t: "play_queue" }); await check("empty queue shows the guest code", async () => (await at()) === "queue" && (await run(tv, "!!document.querySelector('#empty .qr svg')"))); await shot(tv, "tv-queue-empty"); me.send({ t: "home" }); }
 
@@ -266,6 +355,7 @@ try {
     return list && list.some((t: any) => t.url.includes("/tv"));
   }, 15000);
 }
+  }
   } catch (e) { failed++; console.log("FAIL", e); }
 await cleanup();
 console.log(`\n${passed} passed, ${failed} failed`);
