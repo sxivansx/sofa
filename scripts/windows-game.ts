@@ -61,6 +61,7 @@ const tux = () => state.installed.find((g: any) => g.name.startsWith("SuperTux")
 if (tux()) { send({ t: "open_installed", id: tux().id }); await check("it opens in front", () => /^SuperTux/.test(front()), 40); await Bun.sleep(4000); picture("5-supertux"); send({ t: "home" }); await check("and home still works", () => front().startsWith("Sofa")); }
 send({ t: "open_settings", what: "display" }); await check("the computer's settings open", () => /^Settings/.test(front()), 30); await Bun.sleep(1500); picture("6-settings");
 send({ t: "home" }); await check("and home leaves them", () => front().startsWith("Sofa"));
+send({ t: "open_settings", what: "sound" }); await check("they open again", () => /^Settings/.test(front()), 30); send({ t: "home" }); await check("and home works straight away too", () => front().startsWith("Sofa")); await Bun.sleep(3000); await check("for good", () => front().startsWith("Sofa"), 1);
 sofa.kill();
 console.log(failed ? `${failed} failed` : "all good");
 process.exit(failed ? 1 : 0);
