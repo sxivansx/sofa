@@ -16,16 +16,24 @@ Scan the code on the TV with your phone, on the same Wi-Fi. To open Sofa wheneve
 sofa autostart on
 ```
 
+On a Debian, Ubuntu or Mint computer, `sh scripts/setup-linux.sh` does all of it: browser, screen mirroring, no screen lock, and opening at login.
+
 ## What it does
 
 - **A TV home screen** you move around with a d-pad.
-- **YouTube's own TV interface**, not the desktop site.
+- **YouTube's own TV interface**, not the desktop site. Search from the phone, or tap Cast in the YouTube app and pick Sofa.
+- **Casting from other apps** that use DLNA, such as many Android gallery and video apps.
+- **See the TV on your phone** and tap the picture to click there.
+- **Live TV** from your own M3U channel list. Needs Chrome 142 or newer.
 - **Any website with a d-pad.** Sofa adds a focus ring to ordinary sites, and the phone turns into a trackpad for the rest.
 - **Typing from the phone**, straight into whatever is on the TV.
 - **A shared queue.** Guests scan their own code and add YouTube videos. They can't touch anything else, and you can sign them all out with one button.
-- **Photos and videos from your phone**, picked in the remote and played over your Wi-Fi.
-- **Videos on the computer**, which carry on from where you stopped.
-- **A clock and your photos** when nobody is using it, and a sleep timer.
+- **Photos, videos and music from your phone**, picked in the remote and played over your Wi-Fi.
+- **Videos on the computer**, which carry on from where you stopped, with subtitles from an `.srt` or `.vtt` file next to them. Episodes named like `Show S01E02` play one after another.
+- **A clock and your photos** when nobody is using it, with the weather for your city, and a sleep timer.
+- **Messages on the TV**, now or in a while, so it works as a kitchen timer.
+- **A game controller** works on Sofa's own screens.
+- **Sleep, restart or turn off** the computer from the phone.
 
 ## Settings
 
@@ -34,6 +42,7 @@ Most are on the phone. The rest are in the file that `sofa config` prints:
 | Setting | What it is |
 |---|---|
 | `media_dirs` | Folders to look for videos in |
+| `cast` | `false` hides the TV from Cast buttons |
 | `photo_dir` | Photos for the idle screen |
 | `browser`, `browser_args` | Use a certain browser, or pass it extra options |
 | `port` | 4040 unless you change it |
@@ -57,6 +66,8 @@ Uses the phone's own button, with nothing to install on the phone.
 
 - Everything between the phone and the TV stays on your Wi-Fi. Only the streaming apps and YouTube need the internet.
 - Files from a phone are copied to the TV computer while they play, and deleted when you stop, pick others or restart Sofa.
+- Anyone on your Wi-Fi can cast to the TV, like on any smart TV.
+- Setting a city sends it to Open-Meteo to look up the weather. Nothing is sent without one.
 - On Linux it needs a desktop, or at least a window manager, to go full screen.
 - The first start asks to accept incoming connections on macOS and Windows. The phone can't connect without it.
 - Anyone with the host code can control the TV. Traffic is plain HTTP, so use it on a home network you trust.
@@ -72,6 +83,7 @@ Uses the phone's own button, with nothing to install on the phone.
 |---|---|
 | `src/hub.rs` | What the TV is doing, and what each phone may ask for |
 | `src/browser.rs`, `src/cdp.rs` | Start the browser and drive it |
+| `src/cast.rs` | Being found by, and playing for, other phone apps |
 | `src/mirror.rs` | Run UxPlay and follow what it says |
 | `src/phone.rs` | Pull files from a phone while they play |
 | `src/inject.js` | The focus ring and pointer on ordinary websites |
