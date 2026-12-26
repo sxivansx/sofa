@@ -3,28 +3,6 @@
 version = 4
 
 [[package]]
-name = "adda"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "base64 0.23.1",
- "dirs",
- "futures-util",
- "getrandom 0.4.4",
- "percent-encoding",
- "qrcode",
- "serde",
- "serde_json",
- "tokio",
- "tokio-tungstenite 0.30.0",
- "toml",
- "tower",
- "tower-http",
- "ureq",
-]
-
-[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -957,6 +935,28 @@ checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "sofa"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "dirs",
+ "futures-util",
+ "getrandom 0.4.4",
+ "percent-encoding",
+ "qrcode",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
+ "toml",
+ "tower",
+ "tower-http",
+ "ureq",
 ]
 
 [[package]]

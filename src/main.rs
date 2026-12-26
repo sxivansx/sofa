@@ -12,12 +12,12 @@ use anyhow::{Context, Result, bail};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 
-const HELP: &str = "adda: turn a computer and a screen into a TV, with your phone as the remote
+const HELP: &str = "sofa: turn a computer and a screen into a TV, with your phone as the remote
 
-  adda                  start the TV
-  adda autostart on     open Adda when this computer logs in
-  adda autostart off    stop doing that
-  adda config           print where the settings file is
+  sofa                  start the TV
+  sofa autostart on     open Sofa when this computer logs in
+  sofa autostart off    stop doing that
+  sofa config           print where the settings file is
 
   --headless            run without a window, for tests";
 
@@ -40,12 +40,12 @@ async fn main() -> Result<()> {
         [] => false,
         ["--headless"] => true,
         ["autostart", "on"] => {
-            println!("Adda will open at login ({})", autostart::set(true)?);
+            println!("Sofa will open at login ({})", autostart::set(true)?);
             return Ok(());
         }
         ["autostart", "off"] => {
             autostart::set(false)?;
-            println!("Adda won't open at login any more");
+            println!("Sofa won't open at login any more");
             return Ok(());
         }
         ["config"] => {
@@ -65,11 +65,11 @@ async fn main() -> Result<()> {
     let port = cfg.port;
     let listener = tokio::net::TcpListener::bind((cfg.listen, port))
         .await
-        .with_context(|| format!("port {port} is taken. Is Adda already running?"))?;
+        .with_context(|| format!("port {port} is taken. Is Sofa already running?"))?;
     let base = format!("http://{}:{port}", lan_ip());
     let (tx, rx) = tokio::sync::mpsc::channel(256);
     let hub = Arc::new(hub::Hub::new(dir, cfg, base.clone(), tx, headless));
-    println!("Adda is on. Scan the code on the TV, or see it at {base}");
+    println!("Sofa is on. Scan the code on the TV, or see it at {base}");
 
     let app = server::router(hub.clone()).into_make_service_with_connect_info::<SocketAddr>();
     let web = tokio::spawn(async move { axum::serve(listener, app).await });

@@ -39,7 +39,7 @@ pub struct Config {
     pub name: String,
     pub accent: String,
     pub port: u16,
-    /// 0.0.0.0 lets phones connect. 127.0.0.1 keeps Adda to this computer.
+    /// 0.0.0.0 lets phones connect. 127.0.0.1 keeps Sofa to this computer.
     pub listen: std::net::IpAddr,
     /// Minutes on the home screen before the clock and photos take over. 0 is never.
     pub idle_minutes: u32,
@@ -96,11 +96,11 @@ pub fn token() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// `ADDA_HOME` moves everything, which keeps tests away from real settings.
+/// `SOFA_HOME` moves everything, which keeps tests away from real settings.
 pub fn home() -> PathBuf {
-    match std::env::var_os("ADDA_HOME") {
+    match std::env::var_os("SOFA_HOME") {
         Some(p) => p.into(),
-        None => dirs::config_dir().unwrap_or_else(|| ".".into()).join("adda"),
+        None => dirs::config_dir().unwrap_or_else(|| ".".into()).join("sofa"),
     }
 }
 
@@ -184,7 +184,7 @@ mod tests {
 
     #[test]
     fn blank_tokens_are_replaced() {
-        let d = std::env::temp_dir().join(format!("adda-{}", token()));
+        let d = std::env::temp_dir().join(format!("sofa-{}", token()));
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("config.toml"), "host_token = ''\nguest_token = ''\nname = 'S'").unwrap();
         let c = load(&d).unwrap();

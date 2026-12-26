@@ -1,6 +1,6 @@
 // Runs inside ordinary websites so a d-pad and a phone trackpad can drive them.
 (() => {
-  if (window.__adda) return;
+  if (window.__sofa) return;
   const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,video,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[tabindex]:not([tabindex="-1"])';
   let cur = null, ring = null, dot = null, dotTimer = 0;
 
@@ -49,7 +49,7 @@
   addEventListener('resize', place);
   setInterval(place, 400);
 
-  window.__adda = {
+  window.__sofa = {
     // Returns false when the page should get the plain arrow key instead.
     move(dir) {
       if (watching() || (typing() && (dir === 'left' || dir === 'right'))) return false;

@@ -1,4 +1,4 @@
-//! A small Chrome DevTools Protocol client. This is how Adda presses keys and
+//! A small Chrome DevTools Protocol client. This is how Sofa presses keys and
 //! moves the pointer, so it needs no accessibility permission on any system.
 use anyhow::{Context, Result, anyhow, bail};
 use futures_util::{SinkExt, StreamExt};

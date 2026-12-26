@@ -12,12 +12,12 @@ use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 
 /// YouTube serves its TV interface only to browsers that say they are a TV.
-const TV_AGENT: &str = "Mozilla/5.0 (PS4; Leanback Shell) Cobalt/26.lts.0-qa; compatible; Adda/0.1";
+const TV_AGENT: &str = "Mozilla/5.0 (PS4; Leanback Shell) Cobalt/26.lts.0-qa; compatible; Sofa/0.1";
 const INJECT: &str = include_str!("inject.js");
 
 #[derive(Debug)]
 pub enum Cmd {
-    /// Show Adda's own screen, wherever the browser is now.
+    /// Show Sofa's own screen, wherever the browser is now.
     Home,
     Open(App),
     Key(Key),
@@ -132,7 +132,7 @@ struct Browser {
     /// The main window, then any popups on top of it.
     pages: Vec<Page>,
     home: String,
-    /// The app being shown, or `None` on Adda's own screen.
+    /// The app being shown, or `None` on Sofa's own screen.
     app: Option<App>,
     script: Option<String>,
     pointer: (f64, f64),
@@ -240,7 +240,7 @@ impl Browser {
                 break;
             }
             if let Some(s) = child.try_wait()? {
-                bail!("the browser stopped while starting ({s}). Is another Adda open?");
+                bail!("the browser stopped while starting ({s}). Is another Sofa open?");
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
@@ -293,7 +293,7 @@ impl Browser {
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
         }
-        eprintln!("browser: couldn't fill the screen. On Linux, Adda needs a desktop or window manager");
+        eprintln!("browser: couldn't fill the screen. On Linux, Sofa needs a desktop or window manager");
     }
 
     async fn attach(&mut self, target: &str) -> Result<()> {
@@ -318,10 +318,10 @@ impl Browser {
 
     /// Call into inject.js, adding it first if this page doesn't have it yet.
     async fn helper(&self, call: &str) -> Result<Value> {
-        let v = self.eval(&format!("window.__adda ? __adda.{call} : '__missing'")).await?;
+        let v = self.eval(&format!("window.__sofa ? __sofa.{call} : '__missing'")).await?;
         if v == "__missing" {
             self.eval(INJECT).await?;
-            return self.eval(&format!("__adda.{call}")).await;
+            return self.eval(&format!("__sofa.{call}")).await;
         }
         Ok(v)
     }

@@ -17,7 +17,7 @@ const MAX_PER_GUEST: usize = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Role {
-    /// Adda's own page on the TV.
+    /// Sofa's own page on the TV.
     Tv,
     /// The owner's phone: may do everything.
     Host,
@@ -249,7 +249,7 @@ impl Hub {
         let _ = self.events.send(Some(json!({"ev": "toast", "text": text})));
     }
 
-    /// The browser is back on Adda's own page without being asked.
+    /// The browser is back on Sofa's own page without being asked.
     pub fn left_app(&self) {
         let mut s = self.state.lock().unwrap();
         if matches!(s.screen, Screen::App { .. }) {
@@ -623,7 +623,7 @@ mod tests {
     use super::*;
 
     fn hub() -> (Arc<Hub>, mpsc::Receiver<Cmd>, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("adda-{}", config::token()));
+        let dir = std::env::temp_dir().join(format!("sofa-{}", config::token()));
         std::fs::create_dir_all(&dir).unwrap();
         let (tx, rx) = mpsc::channel(64);
         (Arc::new(Hub::new(dir.clone(), Config::default(), "http://10.0.0.2:4040".into(), tx, true)), rx, dir)

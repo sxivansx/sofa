@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn finds_nested_videos_and_skips_the_rest() {
-        let d = std::env::temp_dir().join(format!("adda-{}", crate::config::token()));
+        let d = std::env::temp_dir().join(format!("sofa-{}", crate::config::token()));
         std::fs::create_dir_all(d.join("a/b")).unwrap();
         for f in ["one.mp4", "a/b/two.MKV", "a/notes.txt", ".hidden.mp4"] {
             std::fs::write(d.join(f), "x").unwrap();
