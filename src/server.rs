@@ -57,7 +57,7 @@ files! {
 }
 
 const CSP: &str = "default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube.com; \
-    img-src 'self' https://i.ytimg.com data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws:; frame-ancestors 'none'; base-uri 'none'";
+    img-src 'self' https://i.ytimg.com https://static.tvmaze.com data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws:; frame-ancestors 'none'; base-uri 'none'";
 
 /// The TV also shows what phones cast, which comes straight from the phone.
 const TV_CSP: &str = "default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube.com; \
@@ -71,6 +71,8 @@ pub fn router(hub: Arc<Hub>) -> Router {
         .route("/photo/{n}", get(photo))
         .route("/show/{id}", get(show_picture))
         .route("/shows", get(shows))
+        .route("/find", get(find))
+        .route("/suggest", get(suggest))
         .route("/subs/{id}", get(subtitles))
         .route("/screen", get(screen))
         .route("/channels", get(channels))
@@ -170,6 +172,26 @@ async fn subtitles(
         Ok(raw) => ([(header::CONTENT_TYPE, "text/vtt; charset=utf-8")], crate::media::webvtt(&raw)).into_response(),
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// What a phone typed, if it may search. Guests may, to fill the queue.
+fn asked(hub: &Hub, q: &HashMap<String, String>, headers: &HeaderMap) -> Option<String> {
+    let code = headers.get("x-sofa").and_then(|h| h.to_str().ok()).unwrap_or_default();
+    hub.role(code)?;
+    let q: String = q.get("q")?.trim().chars().take(100).collect();
+    (!q.is_empty()).then_some(q)
+}
+
+async fn find(State(hub): App, Query(q): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
+    let Some(q) = asked(&hub, &q, &headers) else { return StatusCode::FORBIDDEN.into_response() };
+    let r = tokio::task::spawn_blocking(move || crate::search::find(&q)).await;
+    axum::Json(r.unwrap_or_default()).into_response()
+}
+
+async fn suggest(State(hub): App, Query(q): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
+    let Some(q) = asked(&hub, &q, &headers) else { return StatusCode::FORBIDDEN.into_response() };
+    let r = tokio::task::spawn_blocking(move || crate::search::suggest(&q)).await;
+    axum::Json(r.unwrap_or_default()).into_response()
 }
 
 /// The TV page, or the owner's phone.

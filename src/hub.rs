@@ -137,10 +137,15 @@ pub enum Msg {
     /// A pasted link: a YouTube link plays now, anything else opens as a page.
     OpenLink {
         url: String,
+        /// What the phone's search already knows it is called.
+        #[serde(default)]
+        title: String,
     },
     Add {
         url: String,
         by: String,
+        #[serde(default)]
+        title: String,
     },
     Remove {
         id: u64,
@@ -798,10 +803,15 @@ impl Hub {
                 let app = self.state.lock().unwrap().config.apps.iter().find(|a| a.id == id).cloned();
                 self.open(app.ok_or("That app isn't on the TV any more")?).await;
             }
-            Msg::OpenLink { url } => {
+            Msg::OpenLink { url, title } => {
                 if let Some(v) = youtube::video_id(&url) {
-                    let item = self.item(v.clone(), "");
-                    self.fetch_title(item.id, v);
+                    let mut item = self.item(v.clone(), "");
+                    let title = clip(&title, 140);
+                    if title.is_empty() {
+                        self.fetch_title(item.id, v)
+                    } else {
+                        item.title = title
+                    }
                     self.play(item).await;
                 } else {
                     let url = config::web_url(&url).ok_or("That isn't a web link")?;
@@ -817,7 +827,7 @@ impl Hub {
                     .await;
                 }
             }
-            Msg::Add { url, by } => {
+            Msg::Add { url, by, title } => {
                 let video = youtube::video_id(&url).ok_or("Paste a YouTube link")?;
                 let by = clip(&by, 24);
                 {
@@ -832,8 +842,14 @@ impl Hub {
                         return Err("You have 5 waiting. Let a few play first".into());
                     }
                 }
-                let item = self.item(video.clone(), &by);
-                self.fetch_title(item.id, video);
+                let mut item = self.item(video.clone(), &by);
+                // A guest could call a video anything, so theirs is always looked up.
+                let title = if role == Role::Guest { String::new() } else { clip(&title, 140) };
+                if title.is_empty() {
+                    self.fetch_title(item.id, video)
+                } else {
+                    item.title = title
+                }
                 self.toast(&if by.is_empty() { "Added to the queue".into() } else { format!("{by} added a video") });
                 // Start straight away only if the TV is already on the queue screen,
                 // so a guest can't interrupt what is playing.
@@ -1062,7 +1078,7 @@ mod tests {
         (Arc::new(Hub::new(dir.clone(), Config::default(), "http://10.0.0.2:4040".into(), tx, true)), rx, dir)
     }
     fn add(n: usize, by: &str) -> Msg {
-        Msg::Add { url: format!("https://youtu.be/aaaaaaaaa{n:02}"), by: by.into() }
+        Msg::Add { url: format!("https://youtu.be/aaaaaaaaa{n:02}"), by: by.into(), title: String::new() }
     }
 
     #[tokio::test]
@@ -1073,7 +1089,7 @@ mod tests {
             Msg::Home,
             Msg::Key { k: "ok".into() },
             Msg::NewGuestCode,
-            Msg::OpenLink { url: "https://a.b".into() },
+            Msg::OpenLink { url: "https://a.b".into(), title: String::new() },
             Msg::Ended { id: 1 },
         ] {
             assert!(h.handle(Role::Guest, m).await.is_err());

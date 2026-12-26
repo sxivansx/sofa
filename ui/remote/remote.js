@@ -243,7 +243,7 @@ function tab(name) {
   for (const t of ['remote', 'apps', 'queue', 'more']) $('#tab-' + t).hidden = t !== name;
   document.body.dataset.tab = name;
   $$('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
-  $('nav').style.setProperty('--at', Math.max(0, ['apps', 'queue', 'remote'].indexOf(name)));
+  $('nav').style.setProperty('--at', Math.max(0, ['apps', 'queue'].indexOf(name)));
   look();
 }
 $$('button[data-tab]').forEach((b) => (b.onclick = () => { click(false); buzz(); tab(b.classList.contains('cap') && b.classList.contains('on') ? 'apps' : b.dataset.tab); }));
@@ -254,7 +254,6 @@ const field = (form, fn) => (form.onsubmit = (e) => {
   const i = form.querySelector('input'), v = i.value.trim();
   if (v && fn(v)) { i.value = ''; i.blur(); }
 });
-field($('#link'), (url) => { const link = !/\s/.test(url) && /[^.]\.[^.]/.test(url) || url.includes('://'); const ok = send(link ? { t: 'open_link', url } : { t: 'search', q: url }); if (ok) tab('remote'); return ok; });
 field($('#say'), (text) => { const minutes = +$('#when').value, ok = send({ t: 'say', text, minutes }); if (ok) toast(minutes ? `The TV will say it in ${minutes} minutes` : 'It is on the TV'); return ok; });
 // These two may be sent empty, to turn something off.
 for (const [form, make] of [['#city', (name) => ({ t: 'city', name })], ['#channel-list', (from) => ({ t: 'channels', from })]]) {
@@ -291,10 +290,68 @@ function drawChannels() {
   }), ...(found.length > 40 ? [el('p', 'none', `${found.length - 40} more. Type to find one.`)] : []));
 }
 $('#find-channel').oninput = drawChannels;
-field($('#add'), (url) => {
+// ---------- search ----------
+// Type here, tap a result, and it plays on the TV.
+const isLink = (t) => t.includes('://') || (!/\s/.test(t) && /[^.]\.[a-z]{2,}(\/|$)/i.test(t));
+function addToQueue(url, title = '') {
   if (S.role === 'guest' && !$('#my-name').value.trim()) { toast('Add your name first'); $('#my-name').focus(); return false; }
-  return send({ t: 'add', url, by: S.role === 'guest' ? $('#my-name').value.trim() : S.name });
-});
+  return send({ t: 'add', url, title, by: S.role === 'guest' ? $('#my-name').value.trim() : S.name });
+}
+function finder(form, box, rest, { play, link }) {
+  const input = form.querySelector('input'), clear = form.querySelector('.clear');
+  let turn = 0, wait;
+  const show = (...nodes) => { box.replaceChildren(...nodes); box.hidden = !nodes.length; if (rest) rest.hidden = nodes.length > 0; };
+  const reset = () => { turn++; clearTimeout(wait); input.value = ''; clear.hidden = true; show(); };
+  const ask = async (path, q) => { const r = await fetch(`/${path}?q=${encodeURIComponent(q)}`, { headers: { 'x-sofa': token } }); if (!r.ok) throw r.status; return r.json(); };
+  async function go(q) {
+    clearTimeout(wait); input.value = q; clear.hidden = false; input.blur();
+    if (isLink(q)) { if (link(q)) reset(); return; }
+    const mine = ++turn;
+    show(...[...Array(6)].map(() => el('div', 'ghost')));
+    let found = { videos: [], shows: [] };
+    try { found = await ask('find', q); } catch { /* the button below still works */ }
+    if (mine !== turn) return;
+    const list = el('ul');
+    if (play) for (const s of found.shows) {
+      const li = el('li'), b = btn('', `Open ${s.name} on ${s.on}`, () => { if (send({ t: 'open_link', url: s.url })) tab('remote'); }), d = el('div');
+      b.className = 'row';
+      if (s.image) { const i = el('img', 'poster'); i.alt = ''; i.src = s.image; b.append(i); }
+      d.append(el('b', '', s.name), el('small', '', s.on)); b.append(d); li.append(b); list.append(li);
+    }
+    for (const v of found.videos) {
+      const url = `https://www.youtube.com/watch?v=${v.id}`, li = el('li'), pic = el('span', 'pic'), d = el('div');
+      const b = btn('', `${play ? 'Play' : 'Add'} ${v.title}`, () => {
+        if (!(play ? send({ t: 'open_link', url, title: v.title }) : addToQueue(url, v.title))) return;
+        buzz(); list.querySelectorAll('li.on').forEach((x) => x.classList.remove('on')); li.classList.add('on');
+        if (!play) toast('Added');
+      });
+      b.className = 'row'; pic.append(thumb(v.id)); if (v.length) pic.append(el('i', '', v.length));
+      d.append(el('b', '', v.title), el('small', '', v.by)); b.append(pic, d); li.append(b);
+      if (play) { const add = btn('', `Add ${v.title} to the queue`, () => { if (addToQueue(url, v.title)) { buzz(); toast('Added to the queue'); } }); add.className = 'plus'; add.innerHTML = icon('add'); li.append(add); }
+      list.append(li);
+    }
+    const none = found.videos.length + found.shows.length ? [] : [el('p', 'none', 'Nothing found')];
+    show(...none, list, ...(play ? [btn('Search on the TV instead', '', () => { if (send({ t: 'search', q })) { reset(); tab('remote'); } })] : []));
+    box.lastChild.classList.toggle('wide', !!play);
+  }
+  form.onsubmit = (e) => { e.preventDefault(); const q = input.value.trim(); if (q) go(q); };
+  clear.onclick = () => { reset(); input.focus(); };
+  input.oninput = () => {
+    const q = input.value.trim(), mine = ++turn;
+    clearTimeout(wait); clear.hidden = !input.value;
+    if (!q) return show();
+    if (isLink(q)) return;
+    wait = setTimeout(async () => {
+      let all = []; try { all = await ask('suggest', q); } catch { return; }
+      if (mine !== turn) return;
+      const list = el('ul', 'hints');
+      list.append(...all.map((t) => { const li = el('li'), b = btn('', '', () => go(t)); b.className = 'row'; b.innerHTML = icon('search'); b.append(el('b', '', t)); li.append(b); return li; }));
+      if (all.length) show(list);
+    }, 120);
+  };
+}
+finder($('#link'), $('#results'), $('#browse'), { play: true, link: (url) => send({ t: 'open_link', url }) });
+finder($('#add'), $('#add-results'), null, { play: false, link: addToQueue });
 $('#my-name').value = store.get('name') || '';
 $('#my-name').onchange = () => store.set('name', $('#my-name').value.trim());
 $('#name-form').onsubmit = (e) => { e.preventDefault(); $('#my-name').blur(); };
@@ -350,6 +407,7 @@ function render() {
     li.append(d, btn('Cancel', `Cancel ${text}`, () => send({ t: 'cancel_say', id }))); return li;
   }));
   $('#video-keys').hidden = at !== 'video';
+  $('#pp').hidden = ['home', 'ambient', 'sleep'].includes(at);
   if (changed('apps', S.apps)) {
     $('#apps').replaceChildren(...S.apps.map((a) => { const b = btn('', '', () => { if (send({ t: 'open_app', id: a.id })) tab('remote'); }); paintBrand(b, a); return b; }));
 

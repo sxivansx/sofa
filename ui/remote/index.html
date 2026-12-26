@@ -17,9 +17,10 @@
 
 <div id="app" hidden>
   <header>
-    <div id="glass"><i id="led"></i><p id="status"></p>
+    <div id="glass"><i id="led"></i><div id="line"><p id="status"></p><button id="pp" data-k="play" aria-label="Play or pause" hidden><i data-i="play_pause"></i></button></div>
       <div id="playing" hidden><input type="range" id="seek" min="0" step="1" aria-label="Position"><p><span id="pos"></span><span id="len"></span></p></div>
     </div>
+    <button class="cap" data-tab="remote" aria-label="Remote"><i data-i="settings_remote"></i></button>
     <button class="cap" data-tab="more" aria-label="Settings"><i data-i="settings"></i></button>
   </header>
 
@@ -53,7 +54,9 @@
   </section>
 
   <section id="tab-apps" hidden>
-    <form id="link"><input autocapitalize="off" autocomplete="off" enterkeyhint="go" placeholder="Search or paste a link" aria-label="Search YouTube or paste a link"><button>Go</button></form>
+    <form id="link" class="search" role="search"><i data-i="search"></i><input autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="Play something" aria-label="Search, or paste a link"><button type="button" class="clear" aria-label="Clear" hidden><i data-i="add"></i></button></form>
+    <div id="results" hidden></div>
+    <div id="browse">
     <div id="apps"></div>
     <div id="new" hidden><h2>New on streaming</h2><div id="shows"></div></div>
     <button class="wide" id="choose"><i data-i="smartphone"></i>Play from this phone</button>
@@ -63,11 +66,13 @@
     <div id="live" hidden><h2>Live TV</h2><input id="find-channel" placeholder="Find a channel" aria-label="Find a channel"><ul id="channels"></ul></div>
     <h2 id="videos-title" hidden>Your videos</h2>
     <ul id="videos"></ul>
+    </div>
   </section>
 
   <section id="tab-queue" hidden>
     <form id="name-form" hidden><input id="my-name" maxlength="24" placeholder="Your name" aria-label="Your name"></form>
-    <form id="add"><input inputmode="url" autocapitalize="off" autocomplete="off" placeholder="Paste a YouTube link" aria-label="YouTube link"><button>Add</button></form>
+    <form id="add" class="search" role="search"><i data-i="search"></i><input autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="Add to the queue" aria-label="Search, or paste a YouTube link"><button type="button" class="clear" aria-label="Clear" hidden><i data-i="add"></i></button></form>
+    <div id="add-results" hidden></div>
     <div id="now"></div>
     <div class="keys two host"><button id="play-queue">Show on TV</button><button id="next">Skip</button></div>
     <h2>Up next</h2>
@@ -113,7 +118,6 @@
     <i id="thumb"></i>
     <button data-tab="apps"><i data-i="play_circle"></i>Watch</button>
     <button data-tab="queue"><i data-i="queue_music"></i>Queue</button>
-    <button data-tab="remote"><i data-i="settings_remote"></i>Remote</button>
   </nav>
 </div>
 <div id="toast" role="status"></div>

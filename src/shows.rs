@@ -40,7 +40,7 @@ pub struct Show {
     pub url: String,
 }
 
-fn server() -> String {
+pub fn server() -> String {
     std::env::var("SOFA_SHOWS").unwrap_or_else(|_| "https://api.tvmaze.com".into())
 }
 
@@ -63,7 +63,7 @@ fn plain(html: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(260).collect()
 }
 
-fn show(s: &Value) -> Option<(usize, u64, Show)> {
+pub fn show(s: &Value) -> Option<(usize, u64, Show)> {
     let on = s["webChannel"]["name"].as_str()?;
     let low = on.to_lowercase();
     let rank = SERVICES.iter().position(|n| low.starts_with(n))?;

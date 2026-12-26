@@ -12,6 +12,7 @@ mod media;
 mod phone;
 mod power;
 mod screens;
+mod search;
 mod server;
 mod shows;
 mod volume;
