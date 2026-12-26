@@ -190,6 +190,26 @@ try {
   me.key("back"); await until(async () => (await on()).startsWith("Goa"));
   await tap("[data-k=down]"); await check("tapping the phone moves the TV once", async () => (await on()) === "YouTube"); if (failed) console.log("     focus:", await on(), await run(tv, "JSON.stringify([focus, pairing, ambient, S.screen])"), "phone:", await run(ph, "ws.readyState+' '+$('#toast').textContent"));
   for (const t of ["apps", "queue", "more"]) { await tap(`[data-tab=${t}]`); await Bun.sleep(150); await check(`${t} tab fits the phone`, fits); await shot(ph, "phone-" + t); }
+  // Files that are on the phone.
+  const photoFile = join(home, "beach.png"), clip = join(home, "films/Goa.Trip.2024.1080p.webm");
+  Bun.spawnSync(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=teal:s=640x360", "-frames:v", "1", photoFile]);
+  await call("DOM.enable", {}, ph);
+  const root = (await call("DOM.getDocument", {}, ph)).root.nodeId;
+  const { nodeId } = await call("DOM.querySelector", { nodeId: root, selector: "#files" }, ph);
+  await call("DOM.setFileInputFiles", { files: [photoFile, clip], nodeId }, ph);
+  await check("a photo on the phone shows on the TV", async () => (await at()) === "phone" && (await run(tv, "$('#photo').naturalWidth")) === 640);
+  await tap("[data-tab=apps]"); await shot(ph, "phone-files"); await check("phone files fit the phone", fits);
+  // Chromium holds back video in a tab that is behind another.
+  await call("Target.activateTarget", { targetId: tvId });
+  me.key("right"); await check("right moves on to the phone's video", async () => (await run(tv, "player.currentTime")) > 0.2 && (await run(tv, "player.duration")) > 59);
+  me.key("right"); me.key("right"); await check("it can skip ahead", async () => (await run(tv, "player.currentTime")) > 19);
+  const spare = await fetch(`http://127.0.0.1:${port}/phone/${me.state.screen.id}?k=${HOST}`); await check("other devices can't fetch it", () => spare.status === 404);
+  const post = await fetch(`http://127.0.0.1:${port}/piece/x`, { method: "POST", body: "x", headers: { "x-sofa": GUEST } }); await check("a guest can't send files", () => post.status === 403);
+  await run(ph, "ws.close()"); await check("it keeps playing when the phone drops off", async () => { const a = await run(tv, "player.currentTime"); await Bun.sleep(400); return (await run(tv, "player.currentTime")) > a; });
+  await until(() => run(ph, "ws.readyState === 1 && !app.hidden"));
+  await check("reconnecting doesn't restart it", async () => (await run(tv, "player.currentTime")) > 19 && me.state.phone.length === 2);
+  await call("Target.activateTarget", { targetId });
+  await tap("#stop-phone"); await check("stopping returns home and deletes the copy", async () => (await at()) === "home" && me.state.phone.length === 0 && new Bun.Glob("*").scanSync(join(home, "from-phone")).next().done);
   await call("Page.navigate", { url: `http://127.0.0.1:${port}/#${GUEST}` }, ph);
   await check("scanning the guest code keeps the owner's remote", () => run(ph, "S && S.role === 'host' && location.hash === ''"));
   await run(ph, "localStorage.clear()"); await call("Page.navigate", { url: "about:blank" }, ph);
