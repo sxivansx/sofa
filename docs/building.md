@@ -32,6 +32,14 @@ bun scripts/e2e.ts
 
 The second one runs the real program in a real browser, away from your settings. Add `--more` for the second half and `--online` for the parts that need YouTube. `scripts/linux.Dockerfile` runs them on Linux.
 
+## Android app
+
+```bash
+sh android/build.sh dist/Sofa.apk
+```
+
+It needs the Android SDK and Java 17, and shows the same page the TV serves to phones.
+
 ## Releasing
 
 Push a tag such as `v0.1.0`. GitHub builds every system and puts the downloads on the release.

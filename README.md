@@ -34,7 +34,11 @@ On other systems, download [sofa-linux](https://github.com/sxivansx/sofa/release
 
 ### Then, on your phone
 
-Scan the code on the TV. Your phone has to be on the same Wi-Fi. There is no app to install.
+Your phone has to be on the same Wi-Fi as the TV.
+
+**iPhone.** Point the camera at the code on the TV and open the link. There is no app to install. To keep it handy, tap **Share**, then **Add to Home Screen**. The first time you open it from there, tap **Get a code** and type the four digits the TV shows.
+
+**Android.** Scan the code the same way, or use the app, which is in beta. Download [Sofa.apk](https://github.com/sxivansx/sofa/releases/latest/download/Sofa.apk) on your phone, open it, and allow the install when Android asks. It finds the TV by itself and asks for the code on the screen. Then you can tap **Share** in YouTube and pick **Play on the TV**.
 
 To close Sofa, press Alt+F4, or Cmd+Q on a Mac.
 
@@ -43,7 +47,7 @@ To close Sofa, press Alt+F4, or Cmd+Q on a Mac.
 ![The phone app](site/img/phone.jpg)
 
 - **Play something.** Type a song, a video or a show on your phone and tap it. It plays on the TV.
-- **Lie back.** Tap the remote icon for arrows, volume and a trackpad.
+- **Lie back.** Tap the remote icon for arrows, volume and a trackpad. In the Android app, your phone's own volume buttons work too.
 - **Play from your phone.** Photos, videos and music, straight from your gallery.
 - **Cast.** Sofa shows up in the Cast button of the YouTube app, and in many Android gallery and video apps.
 - **Pass the aux.** Friends scan a second code and add videos to the queue. They can't touch anything else.
@@ -72,5 +76,7 @@ Use Sofa on your home Wi-Fi. Anyone with the code on the TV can control it.
 ## Credits
 
 Shows from [TVmaze](https://www.tvmaze.com) (CC BY-SA). Weather data by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0). Type is Google Sans (OFL). Icons are Material Symbols (Apache 2.0). The Earth photo is by NASA. Logos and show pictures belong to their owners, and Sofa isn't connected with any of them.
+
+Sofa itself is free under the [MIT licence](LICENSE).
 
 Want to change the code? See [docs/building.md](docs/building.md).
