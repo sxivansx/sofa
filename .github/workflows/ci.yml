@@ -31,3 +31,48 @@ jobs:
             target/release/sofa
             target/release/sofa.exe
             target/release/setup-linux.sh
+  # The built program, driven in the browser each system comes with.
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        part: ["", --more]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: sofa-${{ matrix.os }}
+          path: got
+      - run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg ;;
+            macOS) brew install --quiet ffmpeg ;;
+            Windows) choco install ffmpeg -y --no-progress ;;
+          esac
+      - run: |
+          chmod +x got/sofa* || true
+          SOFA=$(ls -d "$PWD"/got/sofa.exe "$PWD"/got/sofa 2>/dev/null | head -1)
+          if [ "$RUNNER_OS" = Windows ]; then SOFA=$(cygpath -m "$SOFA"); fi
+          SOFA="$SOFA" LIMIT=240 SHOTS=shots bun scripts/e2e.ts ${{ matrix.part }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ matrix.os }}${{ matrix.part }}
+          path: shots
+          if-no-files-found: ignore
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          export JAVA_HOME=$JAVA_HOME_17_X64 SOFA_KEYSTORE=$RUNNER_TEMP/try.jks SOFA_KEYSTORE_PASS=only-for-this-run
+          "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$SOFA_KEYSTORE" -storepass "$SOFA_KEYSTORE_PASS" -alias try -keyalg RSA -validity 1 -dname CN=try
+          sh android/build.sh out/Sofa.apk
