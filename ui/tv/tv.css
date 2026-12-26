@@ -1,57 +1,82 @@
-@font-face { font-family: Sans; src: url(/fonts/sans.woff2); font-weight: 400 700; }
-@font-face { font-family: Display; src: url(/fonts/display.woff2); font-weight: 400 800; }
+@font-face { font-family: "Google Sans"; src: url(/fonts/sans.woff2); font-weight: 400 700; }
 
 /* 1rem is 20px on a 1080p screen, and everything scales with the screen. */
 html { font-size: calc(100vw / 96); }
 :root {
-  --bg: #121211; --surface: #1d1d1b; --line: #2f2f2b;
-  --ink: #f1f0ed; --body: #b4b2ac; --muted: #8b8983;
+  --bg: #0e0f11; --surface: #202226; --raised: #2d3035;
+  --ink: #f2f3f5; --body: #c3c6cc; --muted: #91959d;
   --accent: #e9a23b;
-  --ease: cubic-bezier(.165, .84, .44, 1);
+  /* Things that arrive slow down gently. Focus overshoots by a hair, like a real TV. */
+  --ease: cubic-bezier(.2, 0, 0, 1);
+  --spring: cubic-bezier(.3, 1.35, .5, 1);
   --edge: 4.8rem;
 }
 * { box-sizing: border-box; margin: 0; }
-body { background: var(--bg); color: var(--ink); font: 400 1.2rem/1.4 Sans, sans-serif; height: 100vh; overflow: hidden; cursor: none; }
-h1 { font: 400 3.4rem/1.1 Display, serif; letter-spacing: -.02em; }
-h2 { font: 400 2rem/1.2 Display, serif; letter-spacing: -.01em; }
-main { position: fixed; inset: 0; visibility: hidden; opacity: 0; transition: opacity .3s, visibility 0s .3s; }
+body { background: var(--bg); color: var(--ink); font: 400 1.2rem/1.45 "Google Sans", sans-serif; height: 100vh; overflow: hidden; cursor: none; -webkit-font-smoothing: antialiased; }
+h1 { font-size: 3.4rem; font-weight: 500; line-height: 1.12; letter-spacing: -.015em; }
+h2 { font-size: 1.9rem; font-weight: 500; line-height: 1.25; letter-spacing: -.005em; }
+main { position: fixed; inset: 0; visibility: hidden; opacity: 0; transition: opacity .35s var(--ease), visibility 0s .35s; }
 body[data-screen=home] #home, body[data-screen=app] #home, body[data-screen=queue] #queue,
 body[data-screen=video] #video, body[data-screen=phone] #video, body[data-screen=cast] #video, body[data-screen=live] #video, body[data-screen=ambient] #ambient, body[data-screen=sleep] #sleep {
-  visibility: visible; opacity: 1; transition: opacity .3s;
+  visibility: visible; opacity: 1; transition: opacity .35s var(--ease);
 }
+/* Opening something moves into it. */
+#home { transition: opacity .35s var(--ease), transform .5s var(--ease), visibility 0s .35s; }
+body:not([data-screen=home]) #home { transform: scale(1.04); }
+.i { width: 1.5rem; height: 1.5rem; fill: currentColor; flex: none; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-/* Home. The artwork on the right follows whatever is in focus. */
-#art { position: absolute; top: 0; right: 0; width: 62vw; height: 34.875vw; }
-#art div { position: absolute; inset: 0; opacity: 0; transition: opacity .45s; background: center/cover; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-#art div.on { opacity: 1; }
-#art b { font: 400 5rem/1 Display, serif; letter-spacing: -.04em; white-space: nowrap; color: #fffffff0; }
-#art svg { width: 7rem; height: 7rem; }
-/* Pictures fade into the page. Apps get a plain block of their colour. */
-#art .pic::after { content: ""; position: absolute; inset: 0 -1px -1px; background: linear-gradient(to right, var(--bg), transparent 55%), linear-gradient(to top, var(--bg), transparent 55%); }
-#art .flat { inset: 2.8rem var(--edge) auto auto; width: 34rem; height: 19.125rem; border-radius: .8rem; }
-header { position: relative; display: flex; gap: 1.6rem; align-items: baseline; padding: 2.8rem var(--edge) 0; font-size: 1.4rem; }
-#sky { color: var(--body); }
-header .clock { color: var(--body); font-variant-numeric: tabular-nums; }
-#hero { position: absolute; left: var(--edge); top: 10rem; width: 44rem; height: 13rem; display: flex; flex-direction: column; justify-content: flex-end; }
-#hero h1 { font-size: 5rem; line-height: 1.02; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: .1em; }
-#about { color: var(--body); font-size: 1.4rem; margin-top: .4rem; }
-#rows { position: absolute; inset: 25.5rem 0 0; overflow: hidden; }
-#track { transition: transform .35s var(--ease); }
-.row { margin-bottom: 1.6rem; }
-.row h3 { font-size: 1.15rem; font-weight: 500; color: var(--muted); padding: 0 var(--edge); transition: color .2s; }
+/* Home. The picture behind everything follows whatever is in focus. */
+#art, #art div { position: absolute; inset: 0; }
+#art { overflow: hidden; }
+#art div { opacity: 0; background: center 20%/cover; transition: opacity .8s var(--ease); }
+#art div.on { opacity: 1; animation: drift 24s linear both; }
+@keyframes drift { from { transform: scale(1); } to { transform: scale(1.06); } }
+/* Dark enough on the left and below to read over any picture. */
+#art::after { content: ""; position: absolute; inset: 0; background:
+  linear-gradient(to right, #0e0f11f0 0, #0e0f11b8 28%, #0e0f1133 56%, transparent 74%),
+  linear-gradient(to top, #0e0f11 14%, #0e0f11d9 34%, #0e0f1159 54%, transparent 72%),
+  linear-gradient(to bottom, #0e0f11d9 0, #0e0f1180 9%, transparent 24%); }
+
+header { position: relative; display: flex; gap: 1.8rem; align-items: center; padding: 2rem var(--edge) 0; font-size: 1.2rem; color: var(--body); }
+#who { width: 2.6rem; height: 2.6rem; border-radius: 50%; background: var(--accent); color: #17130b; display: grid; place-items: center; font-weight: 500; font-size: 1.3rem; }
+#top { display: flex; gap: .3rem; margin-right: auto; }
+#top span { display: flex; align-items: center; gap: .6rem; padding: .55rem 1.3rem; border-radius: 2rem; font-weight: 500; transition: background .2s var(--ease), color .2s var(--ease), transform .28s var(--spring); }
+#top .here { color: var(--ink); background: #ffffff1f; }
+#top .on { color: #17181a; background: #f2f3f5; transform: scale(1.06); }
+header .clock { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
+
+#hero { position: absolute; left: var(--edge); bottom: 26.2rem; width: 42rem; }
+#hero > * { transition: opacity .28s var(--ease), transform .42s var(--ease); }
+#hero.change > * { opacity: 0; transform: translateX(1.6rem); transition: none; }
+#hero h1 { font-size: 4.1rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: .08em; text-shadow: 0 .1rem 1.6rem #0008; }
+#kind { color: var(--ink); font-weight: 500; font-size: 1.15rem; margin-bottom: .5rem; }
+#kind:empty { display: none; }
+
+#rows { position: absolute; inset: 29.6rem 0 0; overflow: hidden; }
+#track { transition: transform .45s var(--ease); }
+.row { margin-bottom: .7rem; }
+.row h3 { font-size: 1.2rem; font-weight: 500; color: var(--muted); padding: 0 var(--edge); transition: color .25s; }
 .row.on h3 { color: var(--ink); }
-.strip { display: flex; gap: 1.2rem; padding: 1.1rem var(--edge) 1rem; transition: transform .35s var(--ease); width: max-content; }
-.tile { width: 15.6rem; flex: none; transition: transform .2s var(--ease); }
-.face { height: 8.775rem; border-radius: .6rem; overflow: hidden; background: var(--surface) center/cover; display: flex; align-items: flex-end; padding: 1rem 1.1rem; position: relative; }
-/* Names stay readable over a thumbnail. */
-.face.pic::after { content: ""; position: absolute; inset: 40% 0 0; background: linear-gradient(to top, #000c, transparent); }
-.face b { position: relative; z-index: 1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; font-size: 1.5rem; letter-spacing: -.02em; line-height: 1.15; }
-.face svg { position: absolute; right: 1rem; top: 1rem; width: 2rem; height: 2rem; opacity: .85; }
-.tile p { margin-top: .7rem; font-size: 1rem; color: var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tile.on { transform: scale(1.08); z-index: 1; }
-.tile.on .face { outline: .22rem solid var(--ink); outline-offset: .22rem; }
+.strip { display: flex; gap: 1.3rem; padding: 1rem var(--edge) 1.3rem; transition: transform .45s var(--ease); width: max-content; }
+.tile { width: 14.4rem; flex: none; transition: transform .32s var(--spring); position: relative; }
+.tile.wide { width: 19.2rem; }
+.face { aspect-ratio: 16/9; border-radius: .8rem; overflow: hidden; background: var(--surface) center/cover; display: flex; align-items: flex-end; padding: .9rem 1.1rem; position: relative; box-shadow: 0 .2rem .6rem #0006; transition: box-shadow .32s var(--ease); }
+/* Names stay readable over a picture. */
+.face.pic::after { content: ""; position: absolute; inset: 35% 0 0; background: linear-gradient(to top, #000d, transparent); }
+.face b { position: relative; z-index: 1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 500; font-size: 1.3rem; line-height: 1.2; }
+.face b.unseen { position: absolute; display: block; }
+.face b.word { margin: auto; font-size: 1.75rem; font-weight: 700; letter-spacing: -.02em; text-align: center; }
+.face .i { position: absolute; left: 1rem; top: 1rem; width: 2.2rem; height: 2.2rem; }
+.brand { margin: auto; width: 74%; height: 62%; object-fit: contain; }
+.brand.small { width: 60%; height: 60%; }
+.brand.white { filter: brightness(0) invert(1); }
+.tile p { margin-top: .6rem; font-size: 1rem; color: var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile.on { transform: scale(1.1); z-index: 1; }
+.tile.on .face { box-shadow: 0 0 0 .18rem #0e0f11, 0 0 0 .4rem #f2f3f5, 0 1.2rem 2.4rem #000b; }
+.tile.on.press { transform: scale(1.03); transition-duration: .09s; }
 .tile.on p { color: var(--ink); }
-.seen { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; height: .35rem; background: #000; }
+.seen { position: absolute; z-index: 1; left: .8rem; right: .8rem; bottom: .5rem; height: .3rem; border-radius: 1rem; overflow: hidden; background: #ffffff4d; }
 .seen i { display: block; height: 100%; background: var(--accent); }
 
 .qr { background: #fff; padding: .8rem; border-radius: .6rem; flex: none; width: 10.5rem; height: 10.5rem; }
@@ -68,13 +93,13 @@ header .clock { color: var(--body); font-variant-numeric: tabular-nums; }
 #empty p { color: var(--body); font-size: 1.5rem; max-width: 30rem; margin-top: 1rem; }
 #queue.playing #empty { display: none; }
 #queue:not(.playing) .info { display: none; }
-.info { position: absolute; left: 0; right: 0; bottom: 0; background: #121211e8; padding: 2rem var(--edge) 2.4rem; display: flex; gap: 3rem; align-items: center; transform: translateY(100%); transition: transform .35s var(--ease); }
+.info { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, #000e 40%, transparent); padding: 6rem var(--edge) 2.6rem; display: flex; gap: 3rem; align-items: center; transform: translateY(100%); transition: transform .35s var(--ease); }
 .info.on { transform: none; }
 .info .qr { width: 8.5rem; height: 8.5rem; padding: .6rem; }
 .titles { flex: 1; min-width: 0; }
 .titles h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .titles p { color: var(--body); font-variant-numeric: tabular-nums; }
-.bar { height: .4rem; border-radius: 1rem; background: #45443f; margin: 1rem 0 .8rem; overflow: hidden; }
+.bar { height: .4rem; border-radius: 1rem; background: #ffffff40; margin: 1rem 0 .8rem; overflow: hidden; }
 .bar i { display: block; height: 100%; width: 0; background: var(--accent); }
 
 #photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: none; }
@@ -83,14 +108,14 @@ header .clock { color: var(--body); font-variant-numeric: tabular-nums; }
 
 #video.audio { background: var(--bg); }
 #video.audio .info { background: none; transform: none; top: 0; align-items: center; }
-#video.audio .titles h2 { font: 400 4.5rem/1.1 Display, serif; white-space: normal; margin-bottom: 1.5rem; }
+#video.audio .titles h2 { font: 400 4.5rem/1.1 "Google Sans", sans-serif; white-space: normal; margin-bottom: 1.5rem; }
 
 /* Clock and photos */
-#ambient { background: #0b0b0a; }
+#ambient { background: #000 url(/img/earth.jpg) center/cover; }
 #ambient img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 2s; }
 #ambient img.on { opacity: .75; }
 #ambient-clock { position: absolute; left: var(--edge); bottom: 4rem; text-shadow: 0 .1rem .5rem #000a; }
-#ambient-clock .clock { font: 400 9rem/1 Display, serif; letter-spacing: -.03em; font-variant-numeric: lining-nums; }
+#ambient-clock .clock { font: 400 8.6rem/1 "Google Sans", sans-serif; letter-spacing: -.03em; font-variant-numeric: lining-nums; }
 #ambient-clock p { font-size: 1.7rem; margin-top: .5rem; }
 #sleep { background: #000; }
 
@@ -98,10 +123,10 @@ header .clock { color: var(--body); font-variant-numeric: tabular-nums; }
 #toast.on { transform: none; }
 .logo { position: absolute; top: 1rem; left: 1rem; max-width: 6rem; max-height: 3.2rem; object-fit: contain; }
 body[data-screen=live] #video .bar { display: none; }
-#say { position: fixed; z-index: 9; left: 50%; top: 50%; max-width: 60rem; transform: translate(-50%, -50%); background: var(--ink); color: var(--bg); padding: 2.4rem 3.4rem; border-radius: .8rem; font: 400 3.4rem/1.2 Display, serif; text-align: center; opacity: 0; transition: opacity .3s; pointer-events: none; }
+#say { position: fixed; z-index: 9; left: 50%; top: 50%; max-width: 60rem; transform: translate(-50%, -50%); background: var(--ink); color: var(--bg); padding: 2.4rem 3.4rem; border-radius: .8rem; font: 400 3.4rem/1.2 "Google Sans", sans-serif; text-align: center; opacity: 0; transition: opacity .3s; pointer-events: none; }
 #say.on { opacity: 1; }
 body:has(#video .info.on) video::-webkit-media-text-track-container { transform: translateY(-9.5rem); }
-video::cue { background: #000b; font: 500 2.6rem/1.35 Sans, sans-serif; }
+video::cue { background: #000b; font: 500 2.6rem/1.35 "Google Sans", sans-serif; }
 #offline { position: fixed; bottom: 2rem; right: 2rem; color: var(--body); display: none; }
 body.offline #offline { display: block; }
 @media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } }

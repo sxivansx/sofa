@@ -1,13 +1,8 @@
 'use strict';
 const $ = (s) => document.querySelector(s);
 const token = location.hash.slice(1);
-const ICON = {
-  link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>',
-  queue: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h7M17 13v7l5-3.500z"/></svg>',
-};
-
 let S = null, ws = null;
-let focus = { row: 0, cols: {} };
+let focus = { row: 0, cols: {}, top: -1 };
 let ambient = false, lastKey = Date.now();
 let pairing = false;
 
@@ -72,6 +67,41 @@ function showInfo(stay) {
   if (!stay) infoTimer = setTimeout(() => document.querySelectorAll('.info').forEach((i) => i.classList.remove('on')), 4500);
 }
 
+// Moving around ticks, choosing thuds. Made here, so there are no files to load.
+let speaker = null;
+function sound(kind) {
+  if (!S || !S.sounds) return;
+  speaker ||= new AudioContext();
+  const now = speaker.currentTime, [from, to, long, loud] = { move: [1500, 900, .028, .05], stop: [320, 210, .05, .06], pick: [720, 380, .07, .1], back: [480, 300, .06, .07] }[kind];
+  const o = speaker.createOscillator(), g = speaker.createGain();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(from, now); o.frequency.exponentialRampToValueAtTime(to, now + long);
+  g.gain.setValueAtTime(loud, now); g.gain.exponentialRampToValueAtTime(.0001, now + long);
+  o.connect(g).connect(speaker.destination); o.start(now); o.stop(now + long + .01);
+}
+
+// ---------- new on streaming ----------
+let shows = [], showKey = 0;
+const cards = {};
+async function loadShows() {
+  if (S.shows === showKey) return;
+  showKey = S.shows;
+  try { shows = await (await fetch(`/shows?k=${token}`)).json(); } catch { showKey = 0; return; }
+  drawHome();
+  // Full pictures are big. Small copies keep an old computer smooth.
+  for (const s of shows) {
+    if (cards[s.id]) continue;
+    try {
+      const b = await createImageBitmap(await (await fetch(showArt.url(s.id))).blob(), { resizeWidth: 480, resizeQuality: 'medium' });
+      const c = new OffscreenCanvas(b.width, b.height); c.getContext('2d').drawImage(b, 0, 0); b.close();
+      cards[s.id] = URL.createObjectURL(await c.convertToBlob({ type: 'image/jpeg', quality: .82 }));
+    } catch { continue; }
+    document.querySelectorAll(`[data-show="${s.id}"]`).forEach(paintShow);
+  }
+}
+const paintShow = (f) => { const c = cards[f.dataset.show]; if (c) f.style.backgroundImage = `url(${c})`; };
+const sameService = (s, name) => s.on.toLowerCase().startsWith(name.toLowerCase());
+
 // ---------- live TV ----------
 let channels = [], channelKey = '["0"]';
 async function loadChannels() {
@@ -87,38 +117,55 @@ function rows() {
   const out = [];
   const half = S.videos.filter((v) => v.at > 0);
   if (half.length) out.push({ key: 'half', title: 'Keep watching', items: half.map(videoTile) });
-  out.push({ key: 'apps', title: 'Apps', items: S.apps.map((a) => ({ name: a.name, color: a.color, about: `Open ${a.name}`, go: { t: 'open_app', id: a.id } })) });
-  const party = { name: 'Queue', color: '#2a2926', icon: ICON.queue, about: S.now ? `Playing: ${S.now.title}` : 'Let everyone in the room add videos', go: { t: 'play_queue' } };
+  out.push({ key: 'apps', title: 'Apps', items: S.apps.map((a) => ({ name: a.name, app: a, ...appArt(a), go: { t: 'open_app', id: a.id } })) });
+  if (shows.length) out.push({ key: 'shows', title: 'New on streaming', items: shows.map((s) => ({ name: s.name, show: s.id, kind: [s.on, s.kind].filter(Boolean).join('  ·  '), go: { t: 'open_link', url: s.url } })) });
+  const party = { name: 'Queue', color: '#26292e', icon: icon('queue_music'), kind: S.now ? S.now.title : '', go: { t: 'play_queue' } };
   out.push({ key: 'queue', title: 'Together', items: [party,
-    ...S.queue.map((i) => ({ thumb: i.video, sub: i.title, about: i.by ? `${i.by} added this` : 'Next in the queue', go: { t: 'play_item', id: i.id } })),
-    { name: 'Connect a phone', color: '#2a2926', icon: ICON.link, about: 'Show the code for the remote', pair: true }] });
-  if (channels.length) out.push({ key: 'live', title: 'Live TV', items: channels.slice(0, 100).map((c) => ({ name: c.name, color: '#26303a', logo: c.logo, about: c.group || 'Watch live', go: { t: 'play_channel', id: c.id } })) });
+    ...S.queue.map((i) => ({ thumb: i.video, sub: i.title, kind: i.by || '', go: { t: 'play_item', id: i.id } })),
+    { name: 'Phone', color: '#26292e', icon: icon('smartphone'), pair: true }] });
+  if (channels.length) out.push({ key: 'live', title: 'Live TV', items: channels.slice(0, 100).map((c) => ({ name: c.name, color: '#26303a', logo: c.logo, kind: c.group, go: { t: 'play_channel', id: c.id } })) });
   if (S.videos.length) out.push({ key: 'videos', title: 'On this computer', items: S.videos.map(videoTile) });
   return out;
 }
+// An app borrows the picture of the biggest new show it has.
+const appArt = (a) => {
+  const s = shows.filter((x) => sameService(x, a.name));
+  return s.length ? { art: s[0].id } : {};
+};
 const videoTile = (v) => ({
   name: v.title, color: '#24302c', film: v.id, seen: v.length ? v.at / v.length : 0,
-  about: v.at > 0 ? `Carry on from ${clock(v.at)}` : 'Play from the start', go: { t: 'play_video', id: v.id },
+  kind: v.at > 0 && v.length ? `${Math.max(1, Math.round((v.length - v.at) / 60))} min left` : '', go: { t: 'play_video', id: v.id },
 });
 
 // ---------- artwork ----------
-let artKey = '', artSide = 0;
+let artKey = '', artSide = 0, heroKey = '', artTimer;
 function showArt(i) {
-  $('#title').textContent = i.name || i.sub;
-  $('#about').textContent = i.about;
+  const words = [i.name || i.sub, i.kind].join('|');
+  if (words !== heroKey) {
+    heroKey = words;
+    $('#hero').classList.add('change');
+    $('#kind').textContent = i.kind || '';
+    $('#title').textContent = i.name || i.sub;
+    void $('#hero').offsetWidth;
+    $('#hero').classList.remove('change');
+  }
   const still = i.film && stills[i.film];
-  const key = [i.name, i.color, i.thumb, still && i.film].join();
-  if (key === artKey) return;
-  artKey = key;
-  artSide ^= 1;
-  const [a, b] = document.querySelectorAll('#art div'), next = artSide ? a : b, last = artSide ? b : a;
-  next.style.backgroundColor = i.color || '#1d1d1b';
-  next.style.backgroundImage = i.thumb ? `url(https://i.ytimg.com/vi/${i.thumb}/hqdefault.jpg)` : still ? `url(${still})` : '';
-  next.replaceChildren(...(i.thumb || still ? [] : [el('b', '', i.name)]));
-  next.className = i.thumb || still ? 'pic' : 'flat';
-  if (i.icon) { next.innerHTML = i.icon; }
-  next.classList.add('on'); last.classList.remove('on');
+  const pic = i.show || i.art ? showArt.url(i.show || i.art) : i.thumb ? `https://i.ytimg.com/vi/${i.thumb}/hqdefault.jpg` : still || '/img/earth.jpg';
+  if (pic === artKey) return;
+  artKey = pic;
+  clearTimeout(artTimer);
+  // Wait for the picture, and don't load every one that is scrolled past.
+  artTimer = setTimeout(async () => {
+    const img = new Image(); img.src = pic;
+    try { await img.decode(); } catch { return; }
+    if (artKey !== pic) return;
+    artSide ^= 1;
+    const [a, b] = document.querySelectorAll('#art div'), next = artSide ? a : b, last = artSide ? b : a;
+    next.style.backgroundImage = `url(${pic})`;
+    next.classList.add('on'); last.classList.remove('on');
+  }, artKey ? 160 : 0);
 }
+showArt.url = (id) => `/show/${id}?k=${token}`;
 
 // Take a still from each video, one at a time so an old computer keeps up.
 const stills = {};
@@ -175,17 +222,19 @@ function drawHome() {
       const row = el('section', 'row'), strip = el('div', 'strip');
       row.append(el('h3', '', r.title), strip);
       r.items.forEach((i, n) => {
-        const t = el('div', 'tile'), f = el('div', 'face');
+        const t = el('div', i.show || i.film || i.thumb ? 'tile wide' : 'tile'), f = el('div', 'face');
+        if (i.app) paintBrand(f, i.app);
+        if (i.show) { f.dataset.show = i.show; f.classList.add('pic'); paintShow(f); }
         if (i.color) f.style.backgroundColor = i.color;
         if (i.thumb) f.style.backgroundImage = `url(https://i.ytimg.com/vi/${i.thumb}/mqdefault.jpg)`;
         if (i.icon) f.innerHTML = i.icon;
         if (i.logo) { const l = el('img', 'logo'); l.loading = 'lazy'; l.onerror = () => l.remove(); l.src = i.logo; f.append(l); }
         if (i.film) { f.dataset.film = i.film; paintFilm(f); }
-        if (i.name) f.append(el('b', '', i.name));
+        if (i.name && !i.app) f.append(el('b', '', i.name));
         if (i.seen) { const s = el('div', 'seen'), b = el('i'); b.style.width = Math.min(100, i.seen * 100) + '%'; s.append(b); f.append(s); }
         t.append(f);
         if (i.sub) t.append(el('p', '', i.sub));
-        t.onclick = () => { focus.row = grid.findIndex((x) => x.key === r.key); focus.cols[r.key] = n; lastKey = Date.now(); homeKey('Enter'); };
+        t.onclick = () => { focus.row = grid.findIndex((x) => x.key === r.key); focus.cols[r.key] = n; focus.top = -1; lastKey = Date.now(); homeKey('Enter'); };
         strip.append(t);
       });
       track.append(row);
@@ -203,27 +252,59 @@ function place() {
   const c = col();
   document.querySelectorAll('.row').forEach((r, i) => {
     r.classList.toggle('on', i === focus.row);
-    r.querySelectorAll('.tile').forEach((t, j) => t.classList.toggle('on', i === focus.row && j === c && !pairing));
+    r.querySelectorAll('.tile').forEach((t, j) => t.classList.toggle('on', i === focus.row && j === c && !pairing && focus.top < 0));
   });
   const row = document.querySelectorAll('.row')[focus.row];
   const strip = row.querySelector('.strip');
   const max = Math.max(0, strip.scrollWidth - innerWidth);
-  strip.style.transform = `translateX(${-Math.min(max, Math.max(0, (c - 1) * 16.8 * rem))}px)`;
-  const track = $('#track'), room = $('#rows').clientHeight;
-  const down = Math.min(Math.max(0, track.scrollHeight - room), Math.max(0, row.offsetTop - (focus.row ? 2 * rem : 0)));
+  // The tile in focus stays put at the left and the row moves under it.
+  const tile = strip.children[c];
+  strip.style.transform = `translateX(${-Math.min(max, tile.offsetLeft - 4.8 * rem)}px)`;
+  const track = $('#track');
+  const down = row.offsetTop;
   track.style.transform = `translateY(${-down}px)`;
   showArt(grid[focus.row].items[c]);
+  drawTop();
   $('#pair').classList.toggle('on', pairing || !S.paired);
 }
+// The bar along the top jumps to a row.
+const tabs = () => [
+  { name: 'Home', row: 0 },
+  ...grid.flatMap((r, row) => ({ shows: 'New', live: 'Live', videos: 'Library' }[r.key] ? [{ name: { shows: 'New', live: 'Live', videos: 'Library' }[r.key], row }] : [])),
+  { name: 'Phone', icon: 'settings_remote', pair: true },
+];
+function drawTop() {
+  const t = tabs(), here = Math.max(0, t.findIndex((x) => x.row === focus.row));
+  $('#top').replaceChildren(...t.map((x, i) => {
+    const e = el('span', focus.top === i && !pairing ? 'on' : focus.top < 0 && i === here ? 'here' : '');
+    if (x.icon) e.innerHTML = icon(x.icon);
+    e.append(x.name);
+    e.onclick = () => { focus.top = i; homeKey('Enter'); };
+    return e;
+  }));
+}
 function homeKey(k) {
-  if (pairing) { pairing = false; place(); return; }
-  const r = grid[focus.row], c = col();
-  if (k === 'ArrowRight') focus.cols[r.key] = Math.min(c + 1, r.items.length - 1);
-  if (k === 'ArrowLeft') focus.cols[r.key] = Math.max(c - 1, 0);
-  if (k === 'ArrowDown') focus.row = Math.min(focus.row + 1, grid.length - 1);
-  if (k === 'ArrowUp') focus.row = Math.max(focus.row - 1, 0);
-  if (k === 'Escape') { focus.row = 0; focus.cols = {}; }
-  if (k === 'Enter') { const i = r.items[c]; if (i.pair) pairing = true; else send(i.go); }
+  if (pairing) { pairing = false; sound('back'); place(); return; }
+  const r = grid[focus.row], c = col(), was = JSON.stringify(focus);
+  if (focus.top >= 0) {
+    const t = tabs();
+    if (k === 'ArrowRight') focus.top = Math.min(focus.top + 1, t.length - 1);
+    if (k === 'ArrowLeft') focus.top = Math.max(focus.top - 1, 0);
+    if (k === 'ArrowDown' || k === 'Escape') focus.top = -1;
+    if (k === 'Enter') { const x = t[focus.top]; if (x.pair) pairing = true; else { focus.row = x.row; focus.cols[grid[x.row].key] = 0; } focus.top = -1; }
+  } else {
+    if (k === 'ArrowRight') focus.cols[r.key] = Math.min(c + 1, r.items.length - 1);
+    if (k === 'ArrowLeft') focus.cols[r.key] = Math.max(c - 1, 0);
+    if (k === 'ArrowDown') focus.row = Math.min(focus.row + 1, grid.length - 1);
+    if (k === 'ArrowUp') { if (focus.row) focus.row -= 1; else focus.top = 0; }
+    if (k === 'Escape') { focus.row = 0; focus.cols = {}; }
+    if (k === 'Enter') {
+      const i = r.items[c], t = document.querySelector('.tile.on');
+      if (t) { t.classList.add('press'); setTimeout(() => t.classList.remove('press'), 110); }
+      if (i.pair) pairing = true; else send(i.go);
+    }
+  }
+  sound(k === 'Enter' ? 'pick' : k === 'Escape' ? 'back' : JSON.stringify(focus) === was || (r.items.length - 1 === c && k === 'ArrowRight') || (!c && k === 'ArrowLeft') ? 'stop' : 'move');
   place();
 }
 
@@ -401,6 +482,7 @@ function tick() {
   if (S) {
     const h = d.getHours();
     const hi = h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+    $('#who').textContent = (S.name || 'S')[0].toUpperCase();
     $('#greeting').textContent = S.name ? `${hi}, ${S.name}` : hi;
     const idle = S.idle_minutes && S.paired && S.screen.at === 'home' && Date.now() - lastKey > S.idle_minutes * 60000;
     if (idle && !ambient) { ambient = true; render(); nextPhoto(); }
@@ -457,7 +539,7 @@ function render() {
     render.guest = S.guest_qr;
     document.querySelectorAll('.guest-qr').forEach((q) => (q.innerHTML = S.guest_qr));
   }
-  loadChannels(); drawHome(); syncQueue(); syncVideo(); tick(); takeStills();
+  loadChannels(); loadShows(); drawHome(); syncQueue(); syncVideo(); tick(); takeStills();
 }
 addEventListener('keydown', (e) => {
   if (!S || e.ctrlKey || e.metaKey || e.altKey) return;
