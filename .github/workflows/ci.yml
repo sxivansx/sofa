@@ -66,6 +66,28 @@ jobs:
           name: shots-${{ matrix.os }}${{ matrix.part }}
           path: shots
           if-no-files-found: ignore
+  # An installed game, on a real Windows desktop.
+  windows-game:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: sofa-windows-latest
+          path: got
+      - shell: powershell
+        run: scripts/windows-game.ps1
+      - shell: bash
+        run: SOFA=$(cygpath -m "$PWD/got/sofa.exe") bun scripts/windows-game.ts
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-windows-game
+          path: shots
+          if-no-files-found: ignore
   android:
     runs-on: ubuntu-latest
     steps:
