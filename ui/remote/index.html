@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#121211">
+<meta name="theme-color" content="#0e0f11">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>Sofa</title>
@@ -15,57 +16,52 @@
 <div id="gate"><h1>Sofa</h1><p id="gate-text">Connecting to the TV</p></div>
 
 <div id="app" hidden>
-  <header><p id="status"></p>
-    <div id="playing" hidden><input type="range" id="seek" min="0" step="1" aria-label="Position"><p><span id="pos"></span><span id="len"></span></p></div>
+  <header>
+    <div id="glass"><i id="led"></i><p id="status"></p>
+      <div id="playing" hidden><input type="range" id="seek" min="0" step="1" aria-label="Position"><p><span id="pos"></span><span id="len"></span></p></div>
+    </div>
+    <button class="cap" data-tab="more" aria-label="Settings"><i data-i="settings"></i></button>
   </header>
 
   <section id="tab-remote">
     <div id="surface">
       <div id="dpad">
-        <button data-k="up" aria-label="Up"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
-        <button data-k="left" aria-label="Left"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
-        <button data-k="ok">OK</button>
-        <button data-k="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
-        <button data-k="down" aria-label="Down"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+        <div id="ring">
+          <button data-k="up" aria-label="Up"><i data-i="keyboard_arrow_up"></i></button>
+          <button data-k="left" aria-label="Left"><i data-i="keyboard_arrow_left"></i></button>
+          <button data-k="right" aria-label="Right"><i data-i="keyboard_arrow_right"></i></button>
+          <button data-k="down" aria-label="Down"><i data-i="keyboard_arrow_down"></i></button>
+        </div>
+        <button data-k="ok" aria-label="OK"></button>
       </div>
       <div id="mirror" hidden><img id="tv-picture" alt="What is on the TV"></div>
-      <div id="pad" hidden><p>Slide to move, tap to click, two fingers to scroll</p></div>
+      <div id="pad" hidden></div>
     </div>
-    <div class="keys">
-      <button data-k="back"><svg viewBox="0 0 24 24"><path d="M9 6 4 11l5 5M4 11h10a5 5 0 0 1 0 10h-2"/></svg>Back</button>
-      <button id="go-home"><svg viewBox="0 0 24 24"><path d="m4 11 8-7 8 7v9h-5v-6H9v6H4z"/></svg>Home</button>
-      <button data-k="play"><svg viewBox="0 0 24 24"><path d="M5 5v14l8-7zM16 5v14M20 5v14"/></svg>Play</button>
+    <div id="board">
+      <button class="cap" data-k="back" aria-label="Back"><i data-i="arrow_back"></i></button>
+      <button class="cap" id="go-home" aria-label="Home"><i data-i="home"></i></button>
+      <button class="cap" data-k="play" aria-label="Play or pause"><i data-i="play_pause"></i></button>
+      <div id="rocker" role="group" aria-label="Volume">
+        <button data-v="up" aria-label="Louder"><i data-i="add"></i></button>
+        <button data-v="down" aria-label="Quieter"><i data-i="remove"></i></button>
+      </div>
+      <button class="cap" data-v="mute" aria-label="Mute"><i data-i="volume_off"></i></button>
     </div>
-    <div class="keys">
-      <button data-v="down"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>Quieter</button>
-      <button data-v="mute"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10zM17 10l4 4M21 10l-4 4"/></svg>Mute</button>
-      <button data-v="up"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>Louder</button>
-    </div>
-    <div class="keys">
-      <button id="mode">Use trackpad</button>
-      <button id="see">See the TV</button>
-      <button id="type">Type</button>
-    </div>
-    <div class="keys" id="video-keys" hidden><button id="subs">Subtitles</button><button id="speed">Speed</button><button id="next-video">Next</button></div>
+    <div class="slim" id="video-keys" hidden><button id="subs" aria-label="Subtitles"><i data-i="subtitles"></i></button><button id="speed" aria-label="Speed"><i data-i="speed"></i></button><button id="next-video" aria-label="Next episode"><i data-i="skip_next"></i></button></div>
+    <div class="slim"><button id="mode" aria-label="Trackpad"><i data-i="touch_app"></i></button><button id="type" aria-label="Type on the TV"><i data-i="keyboard"></i></button><button id="see" aria-label="See the TV"><i data-i="live_tv"></i></button></div>
     <form id="typing" hidden><input id="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Goes straight to the TV" aria-label="Type on the TV"><button>Enter</button></form>
   </section>
 
   <section id="tab-apps" hidden>
-    <form id="link"><input autocapitalize="off" autocomplete="off" enterkeyhint="go" placeholder="Search YouTube or paste a link" aria-label="Search YouTube or paste a link"><button>Go</button></form>
+    <form id="link"><input autocapitalize="off" autocomplete="off" enterkeyhint="go" placeholder="Search or paste a link" aria-label="Search YouTube or paste a link"><button>Go</button></form>
     <div id="apps"></div>
-    <h2>On this phone</h2>
-    <button class="wide" id="choose">Show photos, videos or music on the TV</button>
+    <div id="new" hidden><h2>New on streaming</h2><div id="shows"></div></div>
+    <button class="wide" id="choose"><i data-i="smartphone"></i>Play from this phone</button>
     <input type="file" id="files" accept="image/*,video/*,audio/*" multiple hidden>
-    <p class="hint" id="files-hint" hidden></p>
     <ul id="phone-files"></ul>
-    <button class="wide" id="stop-phone" hidden>Stop showing them</button>
-    <h2>Cast from other apps</h2>
-    <p class="hint" id="cast-hint">In the YouTube app, tap Cast and pick Sofa. Many Android gallery and video apps can cast here too.</p>
-    <h2>Mirror a phone</h2>
-    <p class="hint" id="mirror-iphone"></p>
-    <p class="hint" id="mirror-android"></p>
+    <button class="wide" id="stop-phone" hidden>Stop</button>
     <div id="live" hidden><h2>Live TV</h2><input id="find-channel" placeholder="Find a channel" aria-label="Find a channel"><ul id="channels"></ul></div>
-    <h2 id="videos-title">On the computer</h2>
+    <h2 id="videos-title" hidden>Your videos</h2>
     <ul id="videos"></ul>
   </section>
 
@@ -79,7 +75,7 @@
   </section>
 
   <section id="tab-more" hidden>
-    <h2>Put a message on the TV</h2>
+    <h2>Message on the TV</h2>
     <form id="say"><input maxlength="140" placeholder="Dinner is ready" aria-label="Message for the TV"><select id="when" aria-label="When to show it"><option value="0">Now</option><option value="5">In 5 min</option><option value="10">In 10 min</option><option value="15">In 15 min</option><option value="30">In 30 min</option><option value="60">In 1 hour</option></select><button>Show</button></form>
     <ul id="later"></ul>
     <h2>Sleep timer</h2>
@@ -87,39 +83,42 @@
     <p id="sleep-text" class="hint"></p>
     <h2>Make it yours</h2>
     <form id="settings">
-      <label>What should the TV call you?<input name="name" maxlength="24"></label>
+      <label>Your name<input name="name" maxlength="24"></label>
       <label>Accent colour<input name="accent" type="color"></label>
-      <label>Show the clock after this many idle minutes<input name="idle" type="number" min="0" max="240" inputmode="numeric"></label>
+      <label>Clock after (minutes)<input name="idle" type="number" min="0" max="240" inputmode="numeric"></label>
       <button>Save</button>
     </form>
+    <h2>Sounds</h2>
+    <label class="switch">Phone<input type="checkbox" id="phone-sounds"></label>
+    <label class="switch">TV<input type="checkbox" id="tv-sounds"></label>
     <h2>Weather</h2>
     <form id="city"><input maxlength="60" placeholder="Your city" aria-label="City for the weather"><button>Save</button></form>
-    <p class="hint">Shows on the home screen and the clock. Leave it empty to turn it off. <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p>
     <h2>Live TV</h2>
-    <form id="channel-list"><input inputmode="url" autocapitalize="off" autocomplete="off" placeholder="Address of an M3U channel list" aria-label="Channel list"><button>Save</button></form>
-    <p class="hint">Use a list you are allowed to watch. Leave it empty to remove Live TV.</p>
+    <form id="channel-list"><input inputmode="url" autocapitalize="off" autocomplete="off" placeholder="M3U link" aria-label="Channel list"><button>Save</button></form>
     <h2>Home screen apps</h2>
     <ul id="edit-apps"></ul>
     <form id="add-app"><input name="name" maxlength="24" placeholder="Name" aria-label="App name"><input name="url" inputmode="url" autocapitalize="off" placeholder="Web address" aria-label="App address"><button>Add app</button></form>
-    <p class="hint">Or add one of these</p>
     <div class="keys" id="ideas"></div>
     <h2>Guests</h2>
-    <p class="hint">Guests can only add to the queue. A new code signs out everyone who has the old one.</p>
-    <button class="wide" id="new-code">Make a new guest code</button>
+    <button class="wide" id="new-code">New guest code</button>
     <h2>Videos</h2>
-    <button class="wide" id="rescan">Look for new videos and photos</button>
+    <button class="wide" id="rescan">Refresh videos</button>
     <h2>TV computer</h2>
+    <label class="pick">When it starts<select id="autostart"><option value="off">Do nothing</option><option value="on">Open Sofa</option><option value="ask">Ask when a TV is plugged in</option></select></label>
     <div class="keys" id="power"><button data-p="sleep">Sleep</button><button data-p="restart">Restart</button><button data-p="off">Turn off</button></div>
+    <p id="credits">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>. Shows from <a href="https://www.tvmaze.com/" target="_blank" rel="noopener">TVmaze</a>.</p>
   </section>
 
   <nav>
-    <button data-tab="remote" class="on"><svg viewBox="0 0 24 24"><rect x="7" y="2.500" width="10" height="19" rx="3"/><circle cx="12" cy="8" r="2"/><path d="M12 14v3"/></svg>Remote</button>
-    <button data-tab="apps"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>Watch</button>
-    <button data-tab="queue"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7M17 13v7l5-3.500z"/></svg>Queue</button>
-    <button data-tab="more"><svg viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.500"/><circle cx="8" cy="16" r="2.500"/></svg>Settings</button>
+    <i id="thumb"></i>
+    <button data-tab="apps"><i data-i="play_circle"></i>Watch</button>
+    <button data-tab="queue"><i data-i="queue_music"></i>Queue</button>
+    <button data-tab="remote"><i data-i="settings_remote"></i>Remote</button>
   </nav>
 </div>
 <div id="toast" role="status"></div>
+<script src="/icons.js"></script>
+<script src="/brands.js"></script>
 <script src="/remote.js"></script>
 </body>
 </html>
