@@ -51,7 +51,7 @@
     </div>
     <div class="slim" id="video-keys" hidden><button id="subs" aria-label="Subtitles"><i data-i="subtitles"></i></button><button id="speed" aria-label="Speed"><i data-i="speed"></i></button><button id="next-video" aria-label="Next episode"><i data-i="skip_next"></i></button></div>
     <div class="slim"><button id="mode" aria-label="Trackpad"><i data-i="touch_app"></i></button><button id="type" aria-label="Type on the TV"><i data-i="keyboard"></i></button><button id="see" aria-label="See the TV"><i data-i="live_tv"></i></button></div>
-    <form id="typing" hidden><input id="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Goes straight to the TV" aria-label="Type on the TV"><button>Enter</button></form>
+    <form id="typing" hidden><label for="text" id="field-name">Type on the TV</label><input id="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><div class="keys"><button type="button" id="field-back">Previous</button><button type="button" id="field-next">Next</button><button id="enter">Enter</button></div></form>
   </section>
 
   <section id="tab-apps" hidden>
@@ -118,6 +118,7 @@
     <h2>Videos</h2>
     <button class="wide" id="rescan">Refresh videos and games</button>
     <h2>TV computer</h2>
+    <div class="keys" id="setup"><button data-s="wifi">Wi-Fi</button><button data-s="bluetooth">Bluetooth</button><button data-s="display">Display</button><button data-s="sound">Sound</button></div>
     <label class="pick">When it starts<select id="autostart"><option value="off">Do nothing</option><option value="on">Open Sofa</option><option value="ask">Ask when a TV is plugged in</option></select></label>
     <div class="keys" id="power"><button data-p="sleep">Sleep</button><button data-p="restart">Restart</button><button data-p="off">Turn off</button></div>
     <p id="credits">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>. Shows from <a href="https://www.tvmaze.com/" target="_blank" rel="noopener">TVmaze</a>.</p>

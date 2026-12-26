@@ -232,7 +232,37 @@ for (const ev of ['pointerup', 'pointercancel']) $('#pad').addEventListener(ev, 
 
 // Typing: send only what changed, so autocorrect and deleting both work.
 let typed = '';
-$('#type').onclick = () => { $('#typing').hidden = !$('#typing').hidden; typed = $('#text').value = ''; if (!$('#typing').hidden) $('#text').focus(); };
+let asked = 0, moving = 0;
+function showTyping(on) {
+  $('#typing').hidden = !on; typed = $('#text').value = '';
+  $('#tab-remote').classList.toggle('typing', on);
+  if (!on) return $('#text').blur();
+  $('#text').focus();
+  // A web page may not open the keyboard by itself, but the app may.
+  if (window.SofaPhone) SofaPhone.keyboard();
+}
+$('#type').onclick = () => showTyping($('#typing').hidden);
+// The TV has a typing field ready, or has gone to another one.
+function drawField() {
+  const f = S.field, was = asked;
+  asked = f ? f.id : 0;
+  $('#field-name').textContent = f && f.name || 'Type on the TV';
+  $('#field-back').hidden = !f || (!f.back && !f.next); $('#field-next').hidden = $('#field-back').hidden;
+  $('#field-back').disabled = !f || !f.back; $('#field-next').disabled = !f || !f.next;
+  $('#text').type = f && f.secret ? 'password' : 'text';
+  $('#text').enterKeyHint = f && f.more ? 'next' : 'go';
+  if (!f) { if (was) showTyping(false); return; }
+  if (was === f.id) return;
+  // Don't take the keyboard away from something else being typed here.
+  const a = document.activeElement;
+  if (a && a !== $('#text') && /^(INPUT|TEXTAREA)$/.test(a.tagName)) return;
+  if ($('#typing').hidden || document.body.dataset.tab !== 'remote') { tab('remote'); showTyping(true); }
+  // What was typed since pressing Next is already in the new field.
+  else if (Date.now() - moving > 1500) typed = $('#text').value = '';
+}
+const toField = (step) => { if (!send({ t: 'field', step })) return; moving = Date.now(); typed = $('#text').value = ''; $('#text').focus(); };
+$('#field-back').onclick = () => toField(-1);
+$('#field-next').onclick = () => toField(1);
 $('#text').oninput = () => {
   const now = $('#text').value;
   let same = 0;
@@ -242,7 +272,7 @@ $('#text').oninput = () => {
   typed = now;
 };
 $('#text').onkeydown = (e) => { if (e.key === 'Backspace' && !$('#text').value) send({ t: 'backspace' }); };
-$('#typing').onsubmit = (e) => { e.preventDefault(); send({ t: 'key', k: 'ok' }); typed = $('#text').value = ''; };
+$('#typing').onsubmit = (e) => { e.preventDefault(); if (S.field) return toField(S.field.more ? 1 : 0); send({ t: 'key', k: 'ok' }); typed = $('#text').value = ''; };
 
 // ---------- files on this phone ----------
 // The TV asks for a piece at a time, so a long video starts right away and
@@ -412,11 +442,22 @@ function drawGames() {
   $('#free-title').hidden = !S.free.length;
   $('#free').replaceChildren(...S.free.map((g) => {
     const b = btn('', `Get ${g.name}`, () => send({ t: 'get_game', id: g.id })); b.disabled = g.busy;
-    b.append(el('b', '', g.busy ? `Downloading ${g.name}` : g.name)); if (g.art) paintGame(b, g.id, `/free/${g.id}`);
+    b.dataset.get = g.id; b.append(el('b', '', g.name)); if (g.busy) b.append(el('i')); if (g.art) paintGame(b, g.id, `/free/${g.id}`);
     return b;
   }));
   $('#my-games').replaceChildren(...S.installed.map((g) => { const li = el('li'), d = el('div'); d.append(el('b', '', g.name)); li.append(d, btn('Remove', `Remove ${g.name}`, () => send({ t: 'remove_game', id: g.id }))); return li; }));
 }
+function drawGot() {
+  const [id, far] = S.got || [];
+  for (const g of S.free) {
+    const b = document.querySelector(`[data-get="${g.id}"]`);
+    if (!b || !g.busy) continue;
+    const mine = g.id === id;
+    b.querySelector('b').textContent = `${g.name}: ${!mine ? 'waiting' : far == null ? 'starting' : far > 99 ? 'installing' : far + '%'}`;
+    b.querySelector('i').style.width = (mine && far || 0) + '%';
+  }
+}
+$$('#setup button').forEach((b) => (b.onclick = () => { if (send({ t: 'open_settings', what: b.dataset.s })) { tab('remote'); use('pad'); } }));
 async function paintGame(b, id, from = `/installed/${id}?tile`) {
   try {
     if (!gameArt[id]) { const r = await fetch(from, { headers: { 'x-sofa': token } }); if (!r.ok) return; gameArt[id] = URL.createObjectURL(await r.blob()); }
@@ -508,6 +549,8 @@ function render() {
     }) : []));
   }
   if (changed('installed', [S.installed, S.free])) drawGames();
+  if (changed('field', S.field)) drawField();
+  if (changed('got', [S.got, S.free])) drawGot();
   if (changed('look', S.look)) $('#look').value = S.look;
   if (changed('sounds', S.sounds)) $('#tv-sounds').checked = S.sounds;
   if (changed('autostart', S.autostart)) $('#autostart').value = S.autostart;

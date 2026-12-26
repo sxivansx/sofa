@@ -128,6 +128,8 @@ function rows() {
   if (S.videos.length) out.push({ key: 'videos', title: 'On this computer', items: S.videos.map(videoTile) });
   const games = { key: 'games', title: 'Games', items: S.installed.map((g) => ({ name: g.name, installed: g.id, has: g.art, kind: g.from, color: '#2b3038', go: { t: 'open_installed', id: g.id } })) };
   const free = { key: 'free', title: 'Get games', items: S.free.map((g) => ({ name: g.name, free: g.id, has: g.art, busy: g.busy, kind: g.busy ? 'Downloading' : g.kind, color: '#2b3038', go: { t: 'get_game', id: g.id } })) };
+  out.push({ key: 'setup', title: 'Settings', items: [['wifi', 'Wi-Fi', 'wifi'], ['bluetooth', 'Bluetooth', 'bluetooth'], ['display', 'Display', 'desktop_windows'], ['sound', 'Sound', 'volume_up']]
+    .map(([what, name, i]) => ({ name, color: '#26292e', icon: icon(i), go: { t: 'open_settings', what } })) });
   const play = [games, free].filter((r) => r.items.length);
   // A console opens on its games.
   if (S.look === 'console') out.unshift(...play); else out.splice(out.findIndex((r) => r.key === 'queue') + 1, 0, ...play);
@@ -239,7 +241,7 @@ function drawHome() {
         t.dataset.name = i.name || i.sub;
         if (i.color) f.style.backgroundColor = i.color;
         if (i.has) { f.classList.add('pic'); f.style.backgroundImage = `url("${i.free ? freeArt(i.free) : installedArt(i.installed, true)}")`; }
-        if (i.busy) t.classList.add('busy');
+        if (i.busy) { t.classList.add('busy'); t.dataset.get = i.free; const s = el('div', 'seen'); s.append(el('i')); f.append(s); }
         if (i.thumb) f.style.backgroundImage = `url(https://i.ytimg.com/vi/${i.thumb}/mqdefault.jpg)`;
         if (i.icon) f.innerHTML = i.icon;
         if (i.logo) { const l = el('img', 'logo'); l.loading = 'lazy'; l.onerror = () => l.remove(); l.src = i.logo; f.append(l); }
@@ -255,7 +257,15 @@ function drawHome() {
     });
     $('#rows').replaceChildren(track);
   }
+  drawGot();
   place();
+}
+// Moves the bar on its own, because the rest hasn't changed.
+function drawGot() {
+  const [id, far] = S.got || [];
+  document.querySelectorAll('[data-get]').forEach((t) => { t.querySelector('.seen i').style.width = (t.dataset.get === id && far || 0) + '%'; });
+  const i = grid[focus.row] && grid[focus.row].items[col()];
+  if (i && i.free && i.busy) $('#go').textContent = i.free !== id ? 'Waiting' : far == null ? 'Starting' : far > 99 ? 'Installing' : `${far}%`;
 }
 const col = () => {
   const r = grid[focus.row];
@@ -277,6 +287,7 @@ function place() {
   const down = row.offsetTop;
   track.style.transform = `translateY(${-down}px)`;
   showArt(grid[focus.row].items[c]);
+  drawGot();
   drawTop();
   $('#pair').classList.toggle('on', pairing || !S.paired);
 }

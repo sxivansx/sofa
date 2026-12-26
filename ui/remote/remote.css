@@ -210,7 +210,9 @@ section .search .clear, section .search .clear:active { background: none !import
 .games { display: grid; gap: 12px; }
 #free { grid-template-columns: 1fr 1fr; }
 #free button { aspect-ratio: 16/10; }
-.games button:disabled { opacity: .55; }
+.games button { position: relative; }
+.games button:disabled { opacity: .8; }
+.games button i { position: absolute; left: 0; bottom: 0; height: 5px; background: var(--accent); transition: width .5s linear; }
 #rejoin { position: fixed; z-index: 5; left: 18px; right: 18px; bottom: calc(92px + env(safe-area-inset-bottom)); width: auto; }
 #play { position: fixed; z-index: 20; top: 0; left: 0; width: 100vw; height: 100dvh; background: var(--grain), linear-gradient(160deg, #3b3e43, #292b2f 45%, #1d1f22); background-blend-mode: overlay; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overflow: hidden; }
 @media (orientation: portrait) { #play { width: 100dvh; height: 100vw; transform-origin: 0 0; transform: translateX(100vw) rotate(90deg); } }
@@ -236,3 +238,11 @@ section .search .clear, section .search .clear:active { background: none !import
   background: radial-gradient(circle at 50% 42%, #08090a 0 5px, #ffffff38 5.5px 6.5px, transparent 7px) 50% 50%/30px 30px, linear-gradient(165deg, #a4a8ae, #6d7177 45%, #4b4e53); box-shadow: 0 0 0 2px #0c0d0e, inset 0 2px 1px #ffffff80, inset 0 -5px 9px #0008, 0 10px 14px #000b; }
 #gas { width: 104px; height: 88%; } #brake { width: 124px; height: 54%; }
 #pedals .held { transition-duration: .04s; transform: rotateX(17deg) translateY(3px); box-shadow: 0 0 0 2px #0c0d0e, inset 0 2px 1px #ffffff40, inset 0 9px 16px #0009, 0 2px 4px #000c; }
+
+/* Typing goes to the top, where the keyboard doesn't cover it. */
+#tab-remote #typing { order: -1; display: grid; gap: 10px; }
+#tab-remote #typing[hidden] { display: none; }
+#field-name { font-size: 15px; color: var(--muted); }
+#typing .keys { display: flex; gap: 10px; }
+#typing .keys button { flex: 1; }
+#typing .keys button:disabled { opacity: .4; }

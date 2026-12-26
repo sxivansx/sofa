@@ -80,6 +80,7 @@ header .clock { color: var(--ink); font-weight: 500; font-variant-numeric: tabul
 .tile.on.press { transform: scale(1.03); transition-duration: .09s; }
 .tile.on p { color: var(--ink); }
 .seen { position: absolute; z-index: 1; left: .8rem; right: .8rem; bottom: .5rem; height: .3rem; border-radius: 1rem; overflow: hidden; background: #ffffff4d; }
+.tile .seen i { transition: width .5s linear; }
 .seen i { display: block; height: 100%; background: var(--accent); }
 
 .qr { background: #fff; padding: .8rem; border-radius: .6rem; flex: none; width: 10.5rem; height: 10.5rem; }
