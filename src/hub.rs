@@ -239,6 +239,7 @@ struct State {
     /// The TV page reloads when an app closes, which is when most messages are
     /// sent, so it can ask for the last one again.
     last_toast: Option<(Instant, String)>,
+    last_say: Option<(Instant, Value)>,
     channels: Arc<Vec<Channel>>,
     /// New on streaming, and how often that has changed.
     shows: (u32, Arc<Vec<Show>>),
@@ -308,6 +309,7 @@ impl Hub {
             progress: None,
             sleep_at: None,
             last_toast: None,
+            last_say: None,
             channels: Default::default(),
             shows: Default::default(),
             weather: None,
@@ -421,6 +423,13 @@ impl Hub {
 
     fn changed(&self) {
         let _ = self.events.send(None);
+    }
+
+    /// What was said while the TV page was still loading.
+    pub fn missed_say(&self) -> Option<Value> {
+        let s = self.state.lock().unwrap();
+        let (at, v) = s.last_say.as_ref()?;
+        (at.elapsed() < Duration::from_secs(6)).then(|| v.clone())
     }
 
     pub fn missed_toast(&self) -> Option<Value> {
@@ -637,7 +646,14 @@ impl Hub {
     }
 
     fn say(&self, text: &str, ring: bool) {
-        let _ = self.events.send(Some(json!({"ev": "say", "text": text, "ring": ring})));
+        let v = json!({"ev": "say", "text": text, "ring": ring});
+        {
+            // Over an app the note shows it, so it isn't repeated on the home screen.
+            let mut s = self.state.lock().unwrap();
+            let on_app = matches!(s.screen, Screen::App { .. });
+            s.last_say = (!on_app).then(|| (Instant::now(), v.clone()));
+        }
+        let _ = self.events.send(Some(v));
         self.note(text);
     }
 

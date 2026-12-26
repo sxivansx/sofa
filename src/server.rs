@@ -333,11 +333,12 @@ async fn serve(mut ws: WebSocket, hub: Arc<Hub>, from: SocketAddr) {
     }
     if role == Role::Host {
         hub.paired();
-    } else if role == Role::Tv
-        && let Some(t) = hub.missed_toast()
-        && !say(&mut ws, t).await
-    {
-        return;
+    } else if role == Role::Tv {
+        for m in [hub.missed_toast(), hub.missed_say()].into_iter().flatten() {
+            if !say(&mut ws, m).await {
+                return;
+            }
+        }
     }
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let connection = NEXT.fetch_add(1, Ordering::Relaxed);

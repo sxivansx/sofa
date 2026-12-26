@@ -235,6 +235,7 @@ try {
   me.send({ t: "say", text: "Dinner <b>is</b> ready" }); await check("a message shows on top of an app", () => run(tv, "document.getElementById('__sofa_note')?.textContent === 'Dinner <b>is</b> ready'")); await shot(tv, "tv-note");
   me.send({ t: "home" }); await until(async () => (await at()) === "home");
   me.send({ t: "say", text: "Dinner is ready" }); await check("and on the home screen", () => run(tv, "$('#say').classList.contains('on') && $('#say').textContent === 'Dinner is ready'")); await Bun.sleep(400); await shot(tv, "tv-say");
+  await call("Page.reload", {}, tv); me.send({ t: "say", text: "Tea is ready" }); await check("a message sent while the TV loads still shows", () => run(tv, "document.readyState === 'complete' && $('#say').classList.contains('on') && $('#say').textContent === 'Tea is ready'"));
   for (const t of ["apps", "more"]) { await run(ph, `tab('${t}')`); await check(`${t} still fits`, fits); }
   const pal = phone(GUEST); await until(() => pal.state); for (const m of [{ t: "say", text: "x" }, { t: "tap", x: 0, y: 0 }, { t: "power", what: "off" }, { t: "seek", at: 1 }]) pal.send(m);
   await check("guests can do none of this", () => pal.errors.length === 4);
