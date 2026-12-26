@@ -81,8 +81,9 @@ url = "http://127.0.0.1:1/"
 const bin = process.env.SOFA ?? "target/debug/sofa";
 const sofa = Bun.spawn(process.env.WINDOW ? [bin] : [bin, "--headless"], { env: { ...process.env, SOFA_HOME: home, SOFA_WEATHER: base, SOFA_SHOWS: base, ...(online ? {} : { SOFA_SEARCH: base }) }, stderr: "inherit", stdout: "ignore" });
 let failed = 0, passed = 0;
-setTimeout(() => { console.log("FAIL took longer than 75 seconds"); sofa.kill(); setTimeout(() => process.exit(1), 5000); }, 75000);
-const cleanup = async () => { sofa.kill(); await Promise.race([sofa.exited, Bun.sleep(6000)]); site.stop(true); rmSync(home, { recursive: true, force: true }); };
+const limit = Number(process.env.LIMIT ?? 75);
+setTimeout(() => { console.log(`FAIL took longer than ${limit} seconds`); sofa.kill(); setTimeout(() => process.exit(1), 5000); }, limit * 1000);
+const cleanup = async () => { sofa.kill(); await Promise.race([sofa.exited, Bun.sleep(6000)]); site.stop(true); try { rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* Windows can hold on to a file */ } };
 
 // Chrome sometimes never answers a question about a page it is replacing.
 const soon = <T>(p: T | Promise<T>) => Promise.race([p, Bun.sleep(1500).then(() => { throw new Error("no answer"); })]) as Promise<T>;
