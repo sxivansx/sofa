@@ -49,14 +49,15 @@ pub struct Config {
     pub cast: bool,
     /// Tells this TV apart from others. Phones remember it.
     pub device_id: String,
-    /// Receive the iPhone's Screen Mirroring, when UxPlay is installed.
-    pub mirror: bool,
-    /// Where UxPlay is, if Sofa can't find it.
-    pub uxplay: Option<PathBuf>,
     pub media_dirs: Vec<PathBuf>,
     pub photo_dir: Option<PathBuf>,
     /// Address or file of an M3U channel list, for live TV.
     pub channels: String,
+    /// Show what is new on streaming, from TVmaze.
+    pub shows: bool,
+    /// Soft clicks on the TV when moving around.
+    pub sounds: bool,
+    pub autostart: crate::autostart::Autostart,
     /// A phone has connected as host before, so the TV can stop asking for one.
     pub paired: bool,
     pub host_token: String,
@@ -87,11 +88,12 @@ impl Default for Config {
             browser_args: vec![],
             cast: true,
             device_id: token(),
-            mirror: true,
-            uxplay: None,
             media_dirs: dirs::video_dir().into_iter().collect(),
             photo_dir: None,
             channels: String::new(),
+            shows: true,
+            sounds: true,
+            autostart: Default::default(),
             paired: false,
             host_token: token(),
             guest_token: token(),

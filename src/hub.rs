@@ -5,6 +5,7 @@ use crate::live::{self, Channel};
 use crate::media::{self, Video};
 use crate::phone::{Offer, Phones};
 use crate::power::{self, Power};
+use crate::shows::Show;
 use crate::volume::{self, Volume};
 use crate::weather::{self, Weather};
 use crate::youtube;
@@ -183,6 +184,13 @@ pub enum Msg {
         accent: String,
         idle_minutes: u32,
     },
+    Autostart {
+        how: crate::autostart::Autostart,
+    },
+    /// Clicks from the TV when moving around.
+    Sounds {
+        on: bool,
+    },
     AddApp {
         name: String,
         url: String,
@@ -226,22 +234,14 @@ struct State {
     /// The TV page reloads when an app closes, which is when most messages are
     /// sent, so it can ask for the last one again.
     last_toast: Option<(Instant, String)>,
-    mirror: Mirror,
     channels: Arc<Vec<Channel>>,
+    /// New on streaming, and how often that has changed.
+    shows: (u32, Arc<Vec<Show>>),
     weather: Option<Weather>,
     /// Messages for later: when, which, and what.
     later: Vec<(u64, u64, String)>,
     cast: Option<Cast>,
     volume: (u8, bool),
-}
-
-/// The iPhone's Screen Mirroring.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Mirror {
-    Off,
-    Ready,
-    Showing,
 }
 
 pub struct Hub {
@@ -254,13 +254,11 @@ pub struct Hub {
     /// `None` means the state changed; a value is a one-off message for the TV.
     pub events: broadcast::Sender<Option<Value>>,
     quiet: bool,
-    /// Asks for the mirrored screen to be closed.
-    pub end_mirror: tokio::sync::Notify,
     /// The weather is wanted for somewhere else.
     pub new_place: tokio::sync::Notify,
 }
 
-fn unix() -> u64 {
+pub fn unix() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
 }
 
@@ -294,8 +292,8 @@ impl Hub {
             progress: None,
             sleep_at: None,
             last_toast: None,
-            mirror: Mirror::Off,
             channels: Default::default(),
+            shows: Default::default(),
             weather: None,
             later: vec![],
             cast: None,
@@ -310,7 +308,6 @@ impl Hub {
             browser,
             events: broadcast::channel(64).0,
             quiet,
-            end_mirror: Default::default(),
             new_place: Default::default(),
         }
     }
@@ -380,18 +377,6 @@ impl Hub {
         let _ = self.events.send(Some(json!({"ev": "toast", "text": text})));
     }
 
-    pub async fn set_mirror(&self, to: Mirror) {
-        let from = std::mem::replace(&mut self.state.lock().unwrap().mirror, to);
-        if from == to {
-            return;
-        }
-        if to == Mirror::Showing {
-            // Whatever was playing would keep talking behind the phone's screen.
-            self.show(Screen::Home).await;
-        }
-        self.changed();
-    }
-
     /// The browser is back on Sofa's own page without being asked.
     pub fn left_app(&self) {
         let mut s = self.state.lock().unwrap();
@@ -438,8 +423,10 @@ impl Hub {
         v["apps"] = json!(s.config.apps);
         v["videos"] = json!(s.videos);
         v["phone"] = json!(self.phones.list().iter().map(|f| json!(**f)).collect::<Vec<_>>());
-        v["mirror"] = json!(s.mirror);
         v["cast"] = json!(s.cast);
+        v["shows"] = json!(s.shows.0);
+        v["autostart"] = json!(s.config.autostart);
+        v["sounds"] = json!(s.config.sounds);
         v["weather"] = json!(s.weather);
         v["city"] = json!(s.config.place.name);
         v["later"] = json!(s.later);
@@ -558,6 +545,18 @@ impl Hub {
         self.state.lock().unwrap().channels = Arc::new(list);
         self.changed();
         Ok(())
+    }
+
+    pub fn shows(&self) -> Arc<Vec<Show>> {
+        self.state.lock().unwrap().shows.1.clone()
+    }
+
+    pub fn set_shows(&self, list: Vec<Show>) {
+        {
+            let mut s = self.state.lock().unwrap();
+            s.shows = (s.shows.0 + 1, Arc::new(list));
+        }
+        self.changed();
     }
 
     pub fn set_weather(&self, w: Option<Weather>) {
@@ -784,12 +783,7 @@ impl Hub {
             }
             Msg::Scroll { y } if y.is_finite() => self.send(Cmd::Scroll(y.clamp(-3000.0, 3000.0))).await,
             Msg::Scroll { .. } => {}
-            Msg::Home => {
-                if self.state.lock().unwrap().mirror == Mirror::Showing {
-                    self.end_mirror.notify_one();
-                }
-                self.show(Screen::Home).await;
-            }
+            Msg::Home => self.show(Screen::Home).await,
             Msg::Volume { v } => {
                 let v = match v.as_str() {
                     "up" => Volume::Up,
@@ -934,6 +928,14 @@ impl Hub {
                     c.idle_minutes = idle_minutes.min(240);
                 });
             }
+            Msg::Autostart { how } => {
+                // Tests must never change what this computer does at login.
+                if !self.quiet {
+                    crate::autostart::set(how).map_err(|e| format!("{e:#}"))?;
+                }
+                self.edit_config(|c| c.autostart = how);
+            }
+            Msg::Sounds { on } => self.edit_config(|c| c.sounds = on),
             Msg::AddApp { name, url } => {
                 let (name, url) = (clip(&name, 24), config::web_url(&url).ok_or("That isn't a web link")?);
                 if name.is_empty() {

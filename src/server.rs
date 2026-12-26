@@ -40,7 +40,20 @@ files! {
     "/tv.css" => "tv/tv.css", "text/css; charset=utf-8";
     "/tv.js" => "tv/tv.js", "text/javascript; charset=utf-8";
     "/fonts/sans.woff2" => "fonts/sans.woff2", "font/woff2";
-    "/fonts/display.woff2" => "fonts/display.woff2", "font/woff2";
+    "/icons.js" => "icons.js", "text/javascript; charset=utf-8";
+    "/brands.js" => "brands.js", "text/javascript; charset=utf-8";
+    "/img/earth.jpg" => "img/earth.jpg", "image/jpeg";
+    "/brands/apple-tv.svg" => "brands/apple-tv.svg", "image/svg+xml";
+    "/brands/crunchyroll.svg" => "brands/crunchyroll.svg", "image/svg+xml";
+    "/brands/mubi.svg" => "brands/mubi.svg", "image/svg+xml";
+    "/brands/netflix.svg" => "brands/netflix.svg", "image/svg+xml";
+    "/brands/plex.svg" => "brands/plex.svg", "image/svg+xml";
+    "/brands/prime.svg" => "brands/prime.svg", "image/svg+xml";
+    "/brands/spotify.svg" => "brands/spotify.svg", "image/svg+xml";
+    "/brands/twitch.svg" => "brands/twitch.svg", "image/svg+xml";
+    "/brands/youtube-music.svg" => "brands/youtube-music.svg", "image/svg+xml";
+    "/brands/youtube-white.svg" => "brands/youtube-white.svg", "image/svg+xml";
+    "/brands/youtube.svg" => "brands/youtube.svg", "image/svg+xml";
 }
 
 const CSP: &str = "default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube.com; \
@@ -48,7 +61,7 @@ const CSP: &str = "default-src 'self'; script-src 'self' https://www.youtube.com
 
 /// The TV also shows what phones cast, which comes straight from the phone.
 const TV_CSP: &str = "default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube.com; \
-    img-src 'self' data: http: https:; media-src 'self' http: https:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws:; \
+    img-src 'self' data: blob: http: https:; media-src 'self' http: https:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws:; \
     frame-ancestors 'none'; base-uri 'none'";
 
 pub fn router(hub: Arc<Hub>) -> Router {
@@ -56,6 +69,8 @@ pub fn router(hub: Arc<Hub>) -> Router {
         .route("/ws", get(socket))
         .route("/media/{id}", get(video))
         .route("/photo/{n}", get(photo))
+        .route("/show/{id}", get(show_picture))
+        .route("/shows", get(shows))
         .route("/subs/{id}", get(subtitles))
         .route("/screen", get(screen))
         .route("/channels", get(channels))
@@ -117,6 +132,32 @@ async fn photo(
     }
 }
 
+async fn shows(
+    State(hub): App,
+    ConnectInfo(from): ConnectInfo<SocketAddr>,
+    Query(q): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Response {
+    if !may_look(&hub, from, &q, &headers) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    axum::Json(json!(*hub.shows())).into_response()
+}
+
+async fn show_picture(
+    State(hub): App,
+    ConnectInfo(from): ConnectInfo<SocketAddr>,
+    Path(id): Path<u64>,
+    Query(q): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    req: Request,
+) -> Response {
+    if !may_look(&hub, from, &q, &headers) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    ServeFile::new(crate::shows::picture(id)).oneshot(req).await.into_response()
+}
+
 async fn subtitles(
     State(hub): App,
     ConnectInfo(from): ConnectInfo<SocketAddr>,
@@ -131,6 +172,12 @@ async fn subtitles(
     }
 }
 
+/// The TV page, or the owner's phone.
+fn may_look(hub: &Hub, from: SocketAddr, q: &HashMap<String, String>, headers: &HeaderMap) -> bool {
+    let code = headers.get("x-sofa").and_then(|h| h.to_str().ok()).unwrap_or_default();
+    hub.role(code) == Some(Role::Host) || is_tv(hub, from, q)
+}
+
 /// The channel list is long, so pages fetch it once and not with every change.
 async fn channels(
     State(hub): App,
@@ -138,8 +185,7 @@ async fn channels(
     Query(q): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
-    let code = headers.get("x-sofa").and_then(|h| h.to_str().ok()).unwrap_or_default();
-    if hub.role(code) == Some(Role::Host) || is_tv(&hub, from, &q) {
+    if may_look(&hub, from, &q, &headers) {
         axum::Json(json!(*hub.channels())).into_response()
     } else {
         StatusCode::FORBIDDEN.into_response()

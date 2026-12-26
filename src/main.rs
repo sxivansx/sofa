@@ -1,3 +1,6 @@
+// Without this, Windows opens a black console window behind the TV.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod autostart;
 mod browser;
 mod cast;
@@ -6,13 +9,16 @@ mod config;
 mod hub;
 mod live;
 mod media;
-mod mirror;
 mod phone;
 mod power;
+mod screens;
 mod server;
+mod shows;
 mod volume;
 mod weather;
 mod youtube;
+
+use autostart::Autostart;
 
 use anyhow::{Context, Result, bail};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
@@ -22,7 +28,8 @@ const HELP: &str = "sofa: turn a computer and a screen into a TV, with your phon
 
   sofa                  start the TV
   sofa autostart on     open Sofa when this computer logs in
-  sofa autostart off    stop doing that
+  sofa autostart ask    ask to open when a screen is plugged in
+  sofa autostart off    stop doing either
   sofa config           print where the settings file is
 
   --headless            run without a window, for tests";
@@ -38,20 +45,57 @@ fn lan_ip() -> IpAddr {
     ask().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST))
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+/// Windows gives a double-clicked program no console, which is what a TV wants.
+/// Started from a terminal, borrow that one so `sofa help` still prints.
+#[cfg(all(windows, not(debug_assertions)))]
+fn borrow_console() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn AttachConsole(process: u32) -> i32;
+    }
+    // SAFETY: takes a number. Failing only means there is no terminal.
+    unsafe { AttachConsole(u32::MAX) };
+}
+
+fn main() -> std::process::ExitCode {
+    #[cfg(all(windows, not(debug_assertions)))]
+    borrow_console();
+    match start() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e:#}");
+            let tested = std::env::args().any(|a| a == "--headless");
+            if !tested && !std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+                screens::complain(&format!("{e:#}"));
+            }
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn start() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let headless = match args[..] {
-        [] => false,
-        ["--headless"] => true,
-        ["autostart", "on"] => {
-            println!("Sofa will open at login ({})", autostart::set(true)?);
-            return Ok(());
-        }
-        ["autostart", "off"] => {
-            autostart::set(false)?;
-            println!("Sofa won't open at login any more");
+    let (headless, on_tv) = match args[..] {
+        [] => (false, false),
+        ["--headless"] => (true, false),
+        ["--on-tv"] => (false, true),
+        ["--wait"] => screens::wait_for_tv(config::load(&config::home())?.port),
+        ["autostart", how @ ("on" | "off" | "ask")] => {
+            let how = match how {
+                "on" => Autostart::On,
+                "ask" => Autostart::Ask,
+                _ => Autostart::Off,
+            };
+            autostart::set(how)?;
+            println!(
+                "{}",
+                match how {
+                    Autostart::On => "Sofa will open when this computer logs in",
+                    Autostart::Ask => "Sofa will ask when a screen is plugged in, from the next login",
+                    Autostart::Off => "Sofa won't open by itself any more",
+                }
+            );
             return Ok(());
         }
         ["config"] => {
@@ -64,7 +108,10 @@ async fn main() -> Result<()> {
         }
         _ => bail!("{HELP}"),
     };
+    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run(headless, on_tv))
+}
 
+async fn run(headless: bool, on_tv: bool) -> Result<()> {
     let dir = config::home();
     let cfg = config::load(&dir)?;
     let exe = browser::find(cfg.browser.as_deref())?;
@@ -85,6 +132,7 @@ async fn main() -> Result<()> {
     });
     tokio::spawn(hub.clone().watch_sleep_timer());
     tokio::spawn(weather::run(hub.clone()));
+    tokio::spawn(shows::run(hub.clone()));
     tokio::spawn({
         let hub = hub.clone();
         async move {
@@ -98,13 +146,6 @@ async fn main() -> Result<()> {
     if cfg.cast && !cfg.listen.is_loopback() {
         tokio::spawn(cast::announce(hub.clone()));
     }
-    // Tests name their own stand-in, so they never start the real one.
-    if cfg.mirror
-        && (!headless || cfg.uxplay.is_some())
-        && let Some(exe) = mirror::find(cfg.uxplay)
-    {
-        tokio::spawn(mirror::run(hub.clone(), exe));
-    }
 
     tokio::spawn({
         let hub = hub.clone();
@@ -115,7 +156,7 @@ async fn main() -> Result<()> {
     });
 
     tokio::select! {
-        r = browser::run(hub, rx, exe, headless) => r,
+        r = browser::run(hub, rx, exe, headless, on_tv) => r,
         r = web => r?.context("the web server stopped"),
     }
 }
