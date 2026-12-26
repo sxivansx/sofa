@@ -263,6 +263,17 @@ public final class MainActivity extends Activity {
                 if (r.isForMainFrame()) look();
             }
         });
+        web.addJavascriptInterface(new Object() {
+            // Only the TV's own page is ever shown here, and this is all that it can ask for.
+            @android.webkit.JavascriptInterface
+            public void keyboard() {
+                web.postDelayed(() -> {
+                    InputMethodManager keys = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                    web.requestFocus();
+                    keys.showSoftInput(web, 0);
+                }, 80);
+            }
+        }, "SofaPhone");
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> to, FileChooserParams p) {
