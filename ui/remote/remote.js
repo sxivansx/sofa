@@ -163,11 +163,13 @@ async function look() {
   looking = true;
   const img = $('#tv-picture');
   while (surface === 'mirror' && !$('#tab-remote').hidden && !document.hidden && ws && ws.readyState === 1) {
+    const asked = performance.now();
     try {
       const r = await fetch('/screen', { headers: { 'x-sofa': token } });
       if (r.ok) { const old = img.src; img.src = URL.createObjectURL(await r.blob()); await img.decode().catch(() => {}); if (old) URL.revokeObjectURL(old); }
     } catch { /* try again */ }
-    await new Promise((f) => setTimeout(f, 400));
+    // A slow computer needs its time for the TV, so give it a longer rest.
+    await new Promise((f) => setTimeout(f, Math.min(4000, Math.max(400, (performance.now() - asked) * 2))));
   }
   looking = false;
 }

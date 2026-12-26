@@ -140,13 +140,25 @@ fn candidates() -> Vec<PathBuf> {
     names.iter().flat_map(|n| dirs.iter().map(move |d| d.join(n))).collect()
 }
 
+/// Half size is plenty on a phone, and quick on an old computer.
+async fn shot(cdp: &Cdp, session: &str) -> Result<Vec<u8>> {
+    let ask = json!({"expression": "[innerWidth, innerHeight]", "returnByValue": true});
+    let r = cdp.call(Some(session), "Runtime.evaluate", ask).await?;
+    let size = &r["result"]["value"];
+    let clip = json!({"x": 0, "y": 0, "width": size[0], "height": size[1], "scale": 0.5});
+    let p = json!({"format": "jpeg", "quality": 55, "clip": clip, "optimizeForSpeed": true});
+    let r = cdp.call(Some(session), "Page.captureScreenshot", p).await?;
+    use base64::Engine;
+    Ok(base64::engine::general_purpose::STANDARD.decode(r["data"].as_str().unwrap_or_default())?)
+}
+
 struct Page {
     target: String,
     session: String,
 }
 
 struct Browser {
-    cdp: Cdp,
+    cdp: Arc<Cdp>,
     child: Child,
     /// The main window, then any popups on top of it.
     pages: Vec<Page>,
@@ -277,7 +289,7 @@ impl Browser {
         }
         let (cdp, events) = Cdp::connect(&url.context("the browser took too long to start")?).await?;
         let mut b = Self {
-            cdp,
+            cdp: Arc::new(cdp),
             child,
             pages: vec![],
             home,
@@ -546,14 +558,14 @@ impl Browser {
                 self.click((x * w, y * h)).await?;
             }
             Cmd::Shot(to) => {
-                // Half size is plenty on a phone, and quick on an old computer.
-                let size = self.eval("[innerWidth, innerHeight]").await?;
-                let clip = json!({"x": 0, "y": 0, "width": size[0], "height": size[1], "scale": 0.5});
-                let p = json!({"format": "jpeg", "quality": 55, "clip": clip, "optimizeForSpeed": true});
-                let r = self.page("Page.captureScreenshot", p).await?;
-                use base64::Engine;
-                let data = base64::engine::general_purpose::STANDARD.decode(r["data"].as_str().unwrap_or_default())?;
-                let _ = to.send(data);
+                // Taken on the side, so a slow one never holds up the remote.
+                let session = self.pages.last().map(|p| p.session.clone()).context("no page")?;
+                let cdp = self.cdp.clone();
+                tokio::spawn(async move {
+                    if let Ok(Ok(jpeg)) = tokio::time::timeout(Duration::from_secs(4), shot(&cdp, &session)).await {
+                        let _ = to.send(jpeg);
+                    }
+                });
             }
             Cmd::Volume(level, mute) => {
                 self.sound = (level, mute);
