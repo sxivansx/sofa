@@ -47,6 +47,7 @@ const site = Bun.serve({ port: 0, fetch(r) {
   if (p === "/search/shows") return Response.json([{ show: { id: 9, name: "Lofi Nights", webChannel: { name: "Netflix" }, officialSite: `${base}/title/9` } }]);
   if (p === "/wide.jpg") return new Response(Bun.file(join(import.meta.dir, "../ui/img/earth.jpg")));
   if (p === "/events") return r.text().then((t) => { told.push(t); return new Response(""); });
+  if (p === "/song") return new Response(`<!doctype html><title>song</title><video id=v src="/cast.webm" loop autoplay></video><video id=m src="/cast.webm" loop muted autoplay></video><script>window.hidden_ = new Audio("/cast.webm"); hidden_.loop = true; hidden_.play(); v.volume = .8;</script>`, { headers: { "content-type": "text/html" } });
   const html = (b: string) => new Response(`<!doctype html><title>${p}</title><body style="margin:40px;font:30px sans-serif">${b}`, { headers: { "content-type": "text/html" } });
   if (p === "/") return html(`<input id=q style="width:600px;height:50px"><div style="display:grid;grid-template-columns:repeat(4,300px);gap:30px;margin-top:40px">${[...Array(24)].map((_, i) => `<a href="/film/${i}" style="height:180px;background:#ccc">Film ${i}</a>`).join("")}</div><button onclick="window.open('/popup')" style="margin-top:30px">Popup</button><script>onkeydown=e=>{window.last=e.key}</script>`);
   return html(`<h1>${p}</h1><a href="/">Back to start</a>`);
@@ -356,6 +357,8 @@ try {
   if (online) {
     me.send({ t: "play_queue" });
     await check("the queue plays YouTube", () => me.state.now?.by === "Ravi" && me.state.progress?.[2] === true, 20000); await shot(tv, "tv-queue");
+    me.send({ t: "volume", v: "down" }); await check("the volume keys turn YouTube down", () => run(tv, "yt.getVolume() === 95 && !yt.isMuted()"));
+    me.send({ t: "volume", v: "up" }); await check("and back up", () => run(tv, "yt.getVolume() === 100"));
     await run(tv, "yt.seekTo(18.5, true)");
     await check("the next video starts by itself", () => me.state.now?.by === "Asha" && me.state.progress?.[2] === true, 20000);
     await shot(tv, "tv-queue-next");
@@ -385,6 +388,18 @@ try {
   await check("a phone that locks doesn't bring the code back", () => run(tv, "!document.querySelector('#pair').classList.contains('on')"));
   me = phone(HOST); await until(() => me.state);
   me.send({ t: "new_guest_code" }); await check("a new code signs guests out", () => pal.denied); await check("and leaves the host connected", () => me.ws.readyState === 1 && me.state);
+
+  // The volume keys move whatever is playing.
+  me.send({ t: "volume", v: "down" }); await check("the volume shows on the TV", () => run(tv, "document.querySelector('#__sofa_volume')?.style.opacity === '1'")); await shot(tv, "tv-volume");
+  me.send({ t: "open_link", url: base + "/song" }); await until(async () => (await url()) === base + "/song");
+  const vols = (want: number) => run(tv, `[v, hidden_].every((m) => Math.abs(m.volume - ${want}) < .01)`);
+  await check("a website starts as loud as the TV", () => vols(0.95));
+  for (let i = 0; i < 4; i++) me.send({ t: "volume", v: "down" });
+  await check("the volume keys turn a website down, hidden players too", () => vols(0.75)); await shot(tv, "tv-volume-site");
+  await run(tv, "v.volume = 1"); await check("a site can't turn itself back up", () => vols(0.75));
+  me.send({ t: "volume", v: "mute" }); await check("mute works on a website", () => run(tv, "v.muted && hidden_.muted && m.muted"));
+  me.send({ t: "volume", v: "up" }); await check("louder ends mute, but not for silent previews", async () => (await vols(0.8)) && (await run(tv, "!v.muted && !hidden_.muted && m.muted")));
+  me.send({ t: "home" }); await until(async () => (await at()) === "home"); await check("Sofa's own videos follow", () => run(tv, "Math.abs(player.volume - .8) < .01"));
 
   // Kill the browser's page the way a crash would.
   me.send({ t: "open_app", id: "site" }); await until(async () => (await url()) === base + "/");
