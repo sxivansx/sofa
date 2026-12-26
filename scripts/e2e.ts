@@ -1,6 +1,6 @@
 // Drives a real Sofa with a real browser, headless, away from your settings.
 //   bun scripts/e2e.ts            everything that works offline
-//   bun scripts/e2e.ts --games    the console look and two phones racing
+//   bun scripts/e2e.ts --games    the console look, two phones racing and installed games
 //   bun scripts/e2e.ts --more     casting, subtitles, seeing the TV on the phone and so on
 //   bun scripts/e2e.ts --online   only the YouTube parts
 // They are independent, so run them at the same time.
@@ -46,6 +46,7 @@ const site = Bun.serve({ port: 0, fetch(r) {
   if (p === "/complete/search") return Response.json(["lo", ["lofi", "lofi rain"]]);
   if (p === "/results") return new Response(`<script>var ytInitialData = ${JSON.stringify({ x: ["aqz-KE-bpKQ", "jNQXAC9IVRw"].map((videoId, i) => ({ videoRenderer: { videoId, title: { runs: [{ text: `Song ${i + 1}` }] }, ownerText: { runs: [{ text: "A band" }] }, lengthText: { simpleText: "3:21" } } })) })};</script>`);
   if (p === "/search/shows") return Response.json([{ show: { id: 9, name: "Lofi Nights", webChannel: { name: "Netflix" }, officialSite: `${base}/title/9` } }]);
+  if (p.startsWith("/steam/apps/")) return p.includes("/271590/") ? new Response(Bun.file(join(import.meta.dir, "../ui/games/hairpin.jpg"))) : new Response("", { status: 404 });
   if (p === "/wide.jpg") return new Response(Bun.file(join(import.meta.dir, "../ui/img/earth.jpg")));
   if (p === "/events") return r.text().then((t) => { told.push(t); return new Response(""); });
   if (p === "/song") return new Response(`<!doctype html><title>song</title><video id=v src="/cast.webm" loop autoplay></video><video id=m src="/cast.webm" loop muted autoplay></video><script>window.hidden_ = new Audio("/cast.webm"); hidden_.loop = true; hidden_.play(); v.volume = .8;</script>`, { headers: { "content-type": "text/html" } });
@@ -81,7 +82,7 @@ url = "http://127.0.0.1:1/"
 `);
 
 const bin = process.env.SOFA ?? "target/debug/sofa";
-const sofa = Bun.spawn(process.env.WINDOW ? [bin] : [bin, "--headless"], { env: { ...process.env, SOFA_HOME: home, SOFA_WEATHER: base, SOFA_SHOWS: base, ...(online ? {} : { SOFA_SEARCH: base }) }, stderr: "inherit", stdout: "ignore" });
+const sofa = Bun.spawn(process.env.WINDOW ? [bin] : [bin, "--headless"], { env: { ...process.env, SOFA_HOME: home, SOFA_WEATHER: base, SOFA_SHOWS: base, SOFA_GAMES: join(home, "steam"), SOFA_SHOP: base, ...(online ? {} : { SOFA_SEARCH: base }) }, stderr: "inherit", stdout: "ignore" });
 let failed = 0, passed = 0;
 const limit = Number(process.env.LIMIT ?? 75);
 setTimeout(() => { console.log(`FAIL took longer than ${limit} seconds`); sofa.kill(); setTimeout(() => process.exit(1), 5000); }, limit * 1000);
@@ -157,6 +158,31 @@ try {
   await check("three laps end in results", () => run(tv, "game.look().phase === 'results' && document.querySelectorAll('.hp-board li').length === 4 && document.querySelectorAll('.hp-board .you').length === 2"), 15000);
   mate.ws.close(); await check("a phone that goes gives up its seat", () => me.state.players.length === 1);
   me.send({ t: "home" }); await check("home ends the game", async () => (await at()) === "home" && (await run(tv, "game === null")) && !me.state.game);
+
+  // Games that are installed on the computer, from a pretend Steam.
+  mkdirSync(join(home, "steam/steamapps"), { recursive: true });
+  for (const [id, name] of [[271590, "Grand Theft Auto V"], [228980, "Steamworks Common Redistributables"], [7, "Zed's <b>Quest</b>"]] as const)
+    writeFileSync(join(home, `steam/steamapps/appmanifest_${id}.acf`), `"AppState"\n{\n\t"appid"\t\t"${id}"\n\t"name"\t\t"${name}"\n\t"StateFlags"\t\t"4"\n\t"installdir"\t\t"${name.slice(0, 5)}"\n}`);
+  me.send({ t: "rescan" });
+  const names = () => me.state.installed.map((g: any) => g.name).join();
+  await check("installed games turn up", () => names() === "Grand Theft Auto V,Zed's <b>Quest</b>");
+  const gta = me.state.installed[0].id;
+  await check("with a picture", () => me.state.installed[0].art && !me.state.installed[1].art);
+  const art = (code: string) => fetch(`http://127.0.0.1:${port}/installed/${gta}?tile`, { headers: { "x-sofa": code } }).then((r) => r.status);
+  await check("only for the owner", async () => (await art(HOST)) === 200 && (await art(GUEST)) === 404);
+  me.send({ t: "look", how: "console" }); await check("the console look opens on them", () => run(tv, "document.querySelector('#title').textContent === 'Grand Theft Auto V' && document.querySelector('.tile.on .face').style.backgroundImage.includes('/installed/')")); await Bun.sleep(900); await shot(tv, "tv-installed");
+  const friend = phone(GUEST); await until(() => friend.state); friend.send({ t: "open_installed", id: gta }); friend.send({ t: "remove_game", id: gta }); await Bun.sleep(300);
+  await check("guests can't open or even see them", () => me.state.screen.at === "home" && names().startsWith("Grand") && !friend.state.installed);
+  const state = async () => { const w = await call("Browser.getWindowForTarget", { targetId: tvId }); return w.bounds.windowState; };
+  me.key("ok"); await check("OK opens one", async () => (await at()) === "program" && me.state.screen.name === "Grand Theft Auto V"); await Bun.sleep(500); await shot(tv, "tv-starting");
+  await check("Sofa gets out of the way", async () => (await state()) === "minimized", 12000);
+  me.send({ t: "home" }); await check("home brings Sofa back", async () => (await state()) === "fullscreen" && me.state.screen.at === "home" && (await at()) === "home");
+  me.send({ t: "remove_game", id: gta }); await check("a game can be taken off", () => names() === "Zed's <b>Quest</b>");
+  const more_ = async () => (await fetch(`http://127.0.0.1:${port}/programs`, { headers: { "x-sofa": HOST } })).json();
+  await check("and is then offered with the other programs", async () => (await more_()).map((p: any) => p.name).join() === "Grand Theft Auto V,Extra program");
+  for (const p of await more_()) me.send({ t: "add_game", id: p.id });
+  await check("any program can be added", () => names() === "Grand Theft Auto V,Zed's <b>Quest</b>,Extra program");
+  await check("the added one is remembered", () => readFileSync(join(home, "config.toml"), "utf8").includes('name = "Extra program"'));
   } else if (more) {
   const web = `http://127.0.0.1:${port}`;
   const text = async (path: string, init?: any) => { const r = await fetch(web + path, init); return { status: r.status, body: await r.text(), head: r.headers }; };
@@ -251,6 +277,8 @@ try {
   await check("searching needs a code", async () => (await search()) === 403 && (await search(GUEST)) === 200);
   me.send({ t: "home" }); await until(async () => (await at()) === "home"); for (const i of me.state.queue) me.send({ t: "remove", id: i.id }); await Bun.sleep(900);
   await run(ph, "tab('remote')"); await run(ph, "$('#see').click()"); await check("the phone shows the TV", async () => { const w = await run(tv, "innerWidth / 2"); return Math.abs((await run(ph, "$('#tv-picture').naturalWidth")) - w) <= 1; }); await shot(ph, "phone-see");
+  // Rows slide, and nobody taps where a tile used to be.
+  let was = ""; await until(async () => { const now = await run(tv, "JSON.stringify([...document.querySelectorAll('.tile')].map((t) => t.getBoundingClientRect().x))"); const same = now === was; was = now; return same; });
   const spot = JSON.parse(await run(tv, "(()=>{const b=[...document.querySelectorAll('.tile')].find(t=>t.innerText==='Film site').getBoundingClientRect();return JSON.stringify([(b.x+b.width/2)/innerWidth,(b.y+b.height/2)/innerHeight])})()"));
   me.send({ t: "tap", x: spot[0], y: spot[1] }); await check("tapping the picture opens what is there", async () => (await url()) === base + "/");
   me.send({ t: "say", text: "Dinner <b>is</b> ready" }); await check("a message shows on top of an app", () => run(tv, "document.getElementById('__sofa_note')?.textContent === 'Dinner <b>is</b> ready'")); await shot(tv, "tv-note");
