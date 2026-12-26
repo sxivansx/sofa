@@ -22,6 +22,9 @@ if (ff.exitCode) throw new Error("the test needs ffmpeg");
 if (more) {
   const film = join(home, "films/Goa.Trip.2024.1080p.webm");
   for (const e of ["Dark.S01E01", "Dark.S01E02"]) copyFileSync(film, join(home, `films/${e}.webm`));
+  mkdirSync(join(home, "hls"));
+  const h = Bun.spawnSync(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:d=12:r=10", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "20", "-f", "hls", "-hls_time", "2", "-hls_list_size", "0", join(home, "hls/one.m3u8")]);
+  if (h.exitCode) throw new Error("the test needs ffmpeg with x264");
   writeFileSync(join(home, "films/Dark.S01E01.en.srt"), "1\r\n00:00:00,000 --> 00:00:50,000\r\nHello from the subtitles\r\n");
 }
 
@@ -33,6 +36,10 @@ const site = Bun.serve({ port: 0, fetch(r) {
     const f = Bun.file(join(home, "films/Goa.Trip.2024.1080p.webm")), from = Number(r.headers.get("range")?.match(/bytes=(\d+)/)?.[1] ?? 0);
     return new Response(f.slice(from), { status: 206, headers: { "content-type": "video/webm", "accept-ranges": "bytes", "content-range": `bytes ${from}-${f.size - 1}/${f.size}` } });
   }
+  if (p.startsWith("/hls/")) return new Response(Bun.file(join(home, p)), { headers: { "content-type": p.endsWith("m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t", "access-control-allow-origin": "*" } });
+  if (p === "/list.m3u") return new Response(`#EXTM3U\n#EXTINF:-1 group-title="News",Channel One\n${base}/hls/one.m3u8\n#EXTINF:-1,Broken\n${base}/hls/none.m3u8\n`);
+  if (p === "/v1/search") return Response.json(r.url.includes("Atlantis") ? {} : { results: [{ name: "Pune", latitude: 18.51957, longitude: 73.85535 }] });
+  if (p === "/v1/forecast") return Response.json(r.url.includes("latitude=18.52&") ? { current: { temperature_2m: 23.6, weather_code: 2 }, daily: { temperature_2m_max: [28.4], temperature_2m_min: [14.1] } } : { error: true });
   if (p === "/events") return r.text().then((t) => { told.push(t); return new Response(""); });
   const html = (b: string) => new Response(`<!doctype html><title>${p}</title><body style="margin:40px;font:30px sans-serif">${b}`, { headers: { "content-type": "text/html" } });
   if (p === "/") return html(`<input id=q style="width:600px;height:50px"><div style="display:grid;grid-template-columns:repeat(4,300px);gap:30px;margin-top:40px">${[...Array(24)].map((_, i) => `<a href="/film/${i}" style="height:180px;background:#ccc">Film ${i}</a>`).join("")}</div><button onclick="window.open('/popup')" style="margin-top:30px">Popup</button><script>onkeydown=e=>{window.last=e.key}</script>`);
@@ -71,7 +78,7 @@ url = "http://127.0.0.1:1/"
 `);
 
 const bin = process.env.SOFA ?? "target/debug/sofa";
-const sofa = Bun.spawn(process.env.WINDOW ? [bin] : [bin, "--headless"], { env: { ...process.env, SOFA_HOME: home }, stderr: "inherit", stdout: "ignore" });
+const sofa = Bun.spawn(process.env.WINDOW ? [bin] : [bin, "--headless"], { env: { ...process.env, SOFA_HOME: home, SOFA_WEATHER: base }, stderr: "inherit", stdout: "ignore" });
 let failed = 0, passed = 0;
 setTimeout(() => { console.log("FAIL took longer than 75 seconds"); sofa.kill(); setTimeout(() => process.exit(1), 5000); }, 75000);
 const cleanup = async () => { sofa.kill(); await Promise.race([sofa.exited, Bun.sleep(6000)]); site.stop(true); rmSync(home, { recursive: true, force: true }); };
@@ -174,6 +181,20 @@ try {
   me.send({ t: "subtitles" }); await check("and can be turned off", () => run(tv, "player.textTracks[0].mode === 'hidden'"));
   me.send({ t: "seek", at: 59 }); await check("the next episode starts by itself", async () => (await run(tv, "$('#video-title').textContent")) === "Dark S01E02" && (await run(tv, "player.currentTime")) > 0.1);
   me.send({ t: "seek", at: 20 }); await check("the phone can seek", async () => (await run(tv, "player.currentTime")) >= 20 && me.state.progress[0] >= 20);
+
+  // Live TV and weather.
+  me.send({ t: "channels", from: base + "/" }); await check("a list without channels is refused", () => me.errors.some((e: string) => e.includes("no channels")));
+  me.send({ t: "channels", from: base + "/list.m3u" }); await check("channels load", () => me.state.channels[0] === 2);
+  const chans = await (await fetch(web + "/channels", { headers: { "x-sofa": HOST } })).json(); const noChans = await text("/channels", { headers: { "x-sofa": GUEST } }); await check("guests can't list them", () => noChans.status === 403 && chans[0].name === "Channel One");
+  me.send({ t: "home" }); await check("Live TV has its own row", () => run(tv, "grid.some((r) => r.key === 'live' && r.items.length === 2)"));
+  me.send({ t: "play_channel", id: chans[0].id }); await check("a channel plays", async () => (await at()) === "live" && (await run(tv, "player.currentTime")) > 0.3, 8000);
+  me.key("down"); await check("a broken channel says so and goes home", async () => (await at()) === "home" && (await run(tv, "$('#toast').textContent")) === "That channel isn't working", 8000);
+  me.send({ t: "city", name: "Atlantis" }); await check("an unknown city is refused", () => me.errors.some((e: string) => e.includes("find that city")));
+  me.send({ t: "city", name: "Pune" }); await check("the weather shows", () => run(tv, "$('#sky').textContent === '24° Partly cloudy'")); await shot(tv, "tv-weather");
+  await run(tv, "lastKey = 0"); await until(async () => (await at()) === "ambient"); await Bun.sleep(300); await shot(tv, "tv-ambient-weather"); me.key("ok");
+  me.send({ t: "say", text: "Take the rice off", minutes: 5 }); await check("a message can wait", () => me.state.later.length === 1);
+  me.send({ t: "cancel_say", id: me.state.later[0].id ?? me.state.later[0][1] }); await check("and be cancelled", () => me.state.later.length === 0);
+  me.send({ t: "play_video", id: me.state.videos.find((v: any) => v.title === "Dark S01E02").id }); await until(async () => (await at()) === "video"); me.send({ t: "seek", at: 20 }); await until(() => me.state.progress?.[0] >= 20);
 
   // Seeing the TV on the phone.
   const noShot = await text("/screen", { headers: { "x-sofa": GUEST } }); await check("a guest can't look at the TV", () => noShot.status === 403);
@@ -328,9 +349,11 @@ try {
     await check("YouTube opens as a TV app", async () => (await url()).startsWith("https://www.youtube.com/tv") && (await run(tv, "document.title")) === "YouTube on TV" && (await run(tv, "document.body.innerText.length")) > 50, 20000);
     await shot(tv, "tv-youtube");
     me.send({ t: "home" }); await until(async () => (await at()) === "home");
+    me.send({ t: "search", q: "lofi beats & rain" }); await check("a search from the phone shows on YouTube", async () => (await url()).includes("q=lofi%20beats") && (await run(tv, "document.body.innerText")).includes("Search results for lofi beats & rain"), 20000);
+    me.send({ t: "search", q: "me at the zoo" }); await check("and so does the next one", async () => (await run(tv, "document.body.innerText")).includes("Search results for me at the zoo"), 15000); await shot(tv, "tv-search");
     const web = `http://127.0.0.1:${port}/apps/YouTube`;
     const cast = await fetch(web, { method: "POST", body: "pairingCode=0b7e7d6c-1111-2222-3333-444455556666&theme=cl", headers: { "content-type": "text/plain" } });
-    await check("YouTube's Cast button opens the TV app", async () => cast.status === 201 && (await url()).startsWith("https://www.youtube.com/tv") && (await run(tv, "document.title")) === "YouTube on TV" && (await (await fetch(web)).text()).includes("<state>running<"), 20000);
+    await check("YouTube's Cast button opens the TV app", async () => cast.status === 200 && (await url()).startsWith("https://www.youtube.com/tv") && (await run(tv, "document.title")) === "YouTube on TV" && (await (await fetch(web)).text()).includes("<state>running<"), 20000);
     await fetch(web + "/run", { method: "DELETE" });
     await check("home puts the normal browser identity back", async () => (await at()) === "home" && (await run(tv, "navigator.userAgent")).includes("Chrome"));
   } else { me.send({ t: "remove", id: me.state.queue[0].id }); me.send({ t: "remove", id: me.state.queue[1].id }); me.send({ t: "play_queue" }); await check("empty queue shows the guest code", async () => (await at()) === "queue" && (await run(tv, "!!document.querySelector('#empty .qr svg')"))); await shot(tv, "tv-queue-empty"); me.send({ t: "home" }); }
