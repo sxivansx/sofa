@@ -23,7 +23,8 @@ sofa autostart on
 - **Any website with a d-pad.** Sofa adds a focus ring to ordinary sites, and the phone turns into a trackpad for the rest.
 - **Typing from the phone**, straight into whatever is on the TV.
 - **A shared queue.** Guests scan their own code and add YouTube videos. They can't touch anything else, and you can sign them all out with one button.
-- **Your own videos**, which carry on from where you stopped.
+- **Photos and videos from your phone**, picked in the remote and played over your Wi-Fi.
+- **Videos on the computer**, which carry on from where you stopped.
 - **A clock and your photos** when nobody is using it, and a sleep timer.
 
 ## Settings
@@ -41,6 +42,8 @@ Most are on the phone. The rest are in the file that `sofa config` prints:
 
 ## Good to know
 
+- Everything between the phone and the TV stays on your Wi-Fi. Only the streaming apps and YouTube need the internet.
+- Files from a phone are copied to the TV computer while they play, and deleted when you stop, pick others or restart Sofa.
 - On Linux it needs a desktop, or at least a window manager, to go full screen.
 - The first start asks to accept incoming connections on macOS and Windows. The phone can't connect without it.
 - Anyone with the host code can control the TV. Traffic is plain HTTP, so use it on a home network you trust.
@@ -56,6 +59,7 @@ Most are on the phone. The rest are in the file that `sofa config` prints:
 |---|---|
 | `src/hub.rs` | What the TV is doing, and what each phone may ask for |
 | `src/browser.rs`, `src/cdp.rs` | Start the browser and drive it |
+| `src/phone.rs` | Pull files from a phone while they play |
 | `src/inject.js` | The focus ring and pointer on ordinary websites |
 | `src/server.rs` | Pages, files and sockets |
 | `ui/tv`, `ui/remote` | The two pages, with no build step |
