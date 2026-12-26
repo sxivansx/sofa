@@ -53,7 +53,7 @@ impl Game {
 }
 
 /// Letters and numbers only, so "Grand Theft Auto V™" and "grand theft auto v" match.
-fn plain(name: &str) -> String {
+pub fn plain(name: &str) -> String {
     name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
@@ -277,6 +277,8 @@ fn desktop(path: &Path, text: &str) -> Option<(Game, bool)> {
 
 /// Games first by name, without doubles, then what else could be added.
 fn tidy((mut games, mut programs): Found) -> Found {
+    // Not every free game says that it is one.
+    games.extend(programs.extract_if(.., |p| crate::store::is_free(&p.name)));
     let mut seen = std::collections::HashSet::new();
     // The launcher that found it first is the one that opens it.
     games.retain(|g| !g.name.is_empty() && seen.insert(plain(&g.name)));
@@ -356,6 +358,9 @@ pub async fn run(hub: Arc<Hub>) {
                     hub.check_pictures();
                 }
             }
+        }
+        if hub.is_home() && tokio::task::spawn_blocking(crate::store::pictures).await.unwrap_or(false) {
+            hub.check_pictures();
         }
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_secs(1800)) => {}

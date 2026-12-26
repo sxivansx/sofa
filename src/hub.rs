@@ -7,6 +7,7 @@ use crate::media::{self, Video};
 use crate::phone::{Offer, Phones};
 use crate::power::{self, Power};
 use crate::shows::Show;
+use crate::store;
 use crate::volume;
 use crate::weather::{self, Weather};
 use crate::youtube;
@@ -194,6 +195,10 @@ pub enum Msg {
     RemoveGame {
         id: String,
     },
+    /// Download one of the free games.
+    GetGame {
+        id: String,
+    },
     /// Take a seat in the game. This and the next two are handled where the
     /// connection is known.
     Join {
@@ -312,6 +317,8 @@ struct State {
     /// Installed games, and other programs that could be added to them.
     games: Vec<Game>,
     programs: Vec<Game>,
+    /// Free games being downloaded, in order.
+    getting: VecDeque<String>,
     /// Counts what was opened, so an old watcher knows it is out of date.
     opened: u64,
 }
@@ -387,6 +394,7 @@ impl Hub {
             players: vec![],
             games: vec![],
             programs: vec![],
+            getting: VecDeque::new(),
             opened: 0,
         };
         Self {
@@ -578,6 +586,7 @@ impl Hub {
         v["screen"] = json!(s.screen);
         v["apps"] = json!(s.config.apps);
         v["installed"] = json!(s.games);
+        v["free"] = json!(store::offers(&s.games, s.getting.iter()));
         v["videos"] = json!(s.videos);
         v["phone"] = json!(self.phones.list().iter().map(|f| json!(**f)).collect::<Vec<_>>());
         v["cast"] = json!(s.cast);
@@ -740,6 +749,30 @@ impl Hub {
             s.programs = programs;
         }
         self.check_pictures();
+    }
+
+    async fn get_games(&self) {
+        loop {
+            let Some(id) = self.state.lock().unwrap().getting.front().cloned() else { return };
+            let quiet = self.quiet;
+            let done = tokio::task::spawn_blocking(move || {
+                let Some(game) = store::find(&id) else { return Ok(String::new()) };
+                if quiet {
+                    std::thread::sleep(Duration::from_secs(1));
+                    return Err(format!("{} didn't download", game.name));
+                }
+                store::install(game).map(|()| format!("{} is ready to play", game.name))
+            });
+            let said = done.await.unwrap_or_else(|_| Err("That didn't download".into()));
+            if said.is_ok() {
+                self.find_games().await;
+                self.new_games.notify_one();
+            }
+            self.state.lock().unwrap().getting.pop_front();
+            let (Ok(text) | Err(text)) = said;
+            self.toast(&text);
+            self.changed();
+        }
     }
 
     /// See which games have a picture by now.
@@ -1313,6 +1346,24 @@ impl Hub {
                     }
                 });
                 self.new_games.notify_one();
+            }
+            Msg::GetGame { id } => {
+                let game = store::find(&id).ok_or("That game isn't on offer")?;
+                let first = {
+                    let mut s = self.state.lock().unwrap();
+                    if s.getting.contains(&id) {
+                        return Ok(());
+                    }
+                    s.getting.push_back(id);
+                    s.getting.len() == 1
+                };
+                self.toast(&format!("Downloading {}", game.name));
+                self.changed();
+                // One at a time, because the libraries refuse to do two.
+                if first {
+                    let hub = self.clone();
+                    tokio::spawn(async move { hub.get_games().await });
+                }
             }
             Msg::RemoveGame { id } => {
                 let game = self.game(&id).ok_or("That game isn't here any more")?;

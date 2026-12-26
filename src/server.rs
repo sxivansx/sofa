@@ -80,6 +80,7 @@ pub fn router(hub: Arc<Hub>) -> Router {
         .route("/shows", get(shows))
         .route("/installed/{id}", get(game_picture))
         .route("/programs", get(programs))
+        .route("/free/{id}", get(free_picture))
         .route("/find", get(find))
         .route("/pair", post(pair))
         // How the app knows a TV when it tries every address on the Wi-Fi.
@@ -186,6 +187,21 @@ async fn game_picture(
     }
     match hub.game(&id).and_then(|g| crate::installed::picture(&g, q.contains_key("tile"))) {
         Some(p) => ServeFile::new(p).oneshot(req).await.into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// A picture of a game that can be downloaded.
+async fn free_picture(
+    State(hub): App,
+    ConnectInfo(from): ConnectInfo<SocketAddr>,
+    Path(id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    req: Request,
+) -> Response {
+    match crate::store::find(&id).filter(|_| may_look(&hub, from, &q, &headers)) {
+        Some(f) => ServeFile::new(f.picture()).oneshot(req).await.into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }

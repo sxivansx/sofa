@@ -16,6 +16,7 @@ mod screens;
 mod search;
 mod server;
 mod shows;
+mod store;
 mod volume;
 mod weather;
 mod youtube;
