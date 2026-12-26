@@ -210,6 +210,7 @@ function render() {
   const at = S.screen.at, title = S.now && S.now.title;
   $('#status').textContent = at === 'app' ? `On ${S.screen.name}` : at === 'sleep' ? 'Asleep. Press anything to wake it'
     : at === 'video' ? `Playing ${(S.videos.find((v) => v.id === S.screen.id) || {}).title || 'a video'}`
+    : S.mirror === 'showing' ? "Showing a phone's screen"
     : at === 'phone' ? `Showing ${(S.phone.find((f) => f.id === S.screen.id) || {}).name || 'a file from a phone'}`
     : at === 'queue' ? (title ? `Playing ${title}` : 'Waiting for the first video') : 'On the home screen';
 
@@ -233,6 +234,14 @@ function render() {
     }));
     $('#stop-phone').hidden = !on; $('#files-hint').hidden = !on;
     $('#files-hint').textContent = 'Keep this page open until a video has had time to copy. Long ones take a few minutes.';
+  }
+  if (changed('mirror', [S.mirror, S.os])) {
+    $('#mirror-iphone').textContent = S.mirror === 'showing' ? "A phone's screen is on the TV. Press Home to close it."
+      : S.mirror === 'ready' ? 'iPhone: open Control Centre, tap Screen Mirroring and pick Sofa.'
+      : 'iPhone: install UxPlay on the TV computer, then restart Sofa.';
+    $('#mirror-android').textContent = S.os === 'windows'
+      ? 'Android: open the Wireless Display app on the TV computer, then use Smart View or Cast on the phone. Pixel phones can\'t do this.'
+      : 'Android: the built-in option only works when the TV computer runs Windows.';
   }
   if (changed('videos', S.videos)) {
     $('#videos').replaceChildren(...(S.videos.length ? S.videos.map((v) => {

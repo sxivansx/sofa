@@ -45,6 +45,10 @@ pub struct Config {
     pub idle_minutes: u32,
     pub browser: Option<PathBuf>,
     pub browser_args: Vec<String>,
+    /// Receive the iPhone's Screen Mirroring, when UxPlay is installed.
+    pub mirror: bool,
+    /// Where UxPlay is, if Sofa can't find it.
+    pub uxplay: Option<PathBuf>,
     pub media_dirs: Vec<PathBuf>,
     pub photo_dir: Option<PathBuf>,
     /// A phone has connected as host before, so the TV can stop asking for one.
@@ -73,6 +77,8 @@ impl Default for Config {
             idle_minutes: 5,
             browser: None,
             browser_args: vec![],
+            mirror: true,
+            uxplay: None,
             media_dirs: dirs::video_dir().into_iter().collect(),
             photo_dir: None,
             paired: false,

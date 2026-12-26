@@ -4,6 +4,7 @@ mod cdp;
 mod config;
 mod hub;
 mod media;
+mod mirror;
 mod phone;
 mod server;
 mod volume;
@@ -79,6 +80,14 @@ async fn main() -> Result<()> {
         async move { hub.rescan().await }
     });
     tokio::spawn(hub.clone().watch_sleep_timer());
+    let cfg = hub.config();
+    // Tests name their own stand-in, so they never start the real one.
+    if cfg.mirror
+        && (!headless || cfg.uxplay.is_some())
+        && let Some(exe) = mirror::find(cfg.uxplay)
+    {
+        tokio::spawn(mirror::run(hub.clone(), exe));
+    }
 
     tokio::spawn({
         let hub = hub.clone();

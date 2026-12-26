@@ -160,6 +160,16 @@ struct State {
     /// The TV page reloads when an app closes, which is when most messages are
     /// sent, so it can ask for the last one again.
     last_toast: Option<(Instant, String)>,
+    mirror: Mirror,
+}
+
+/// The iPhone's Screen Mirroring.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mirror {
+    Off,
+    Ready,
+    Showing,
 }
 
 pub struct Hub {
@@ -172,6 +182,8 @@ pub struct Hub {
     /// `None` means the state changed; a value is a one-off message for the TV.
     pub events: broadcast::Sender<Option<Value>>,
     quiet: bool,
+    /// Asks for the mirrored screen to be closed.
+    pub end_mirror: tokio::sync::Notify,
 }
 
 fn unix() -> u64 {
@@ -208,6 +220,7 @@ impl Hub {
             progress: None,
             sleep_at: None,
             last_toast: None,
+            mirror: Mirror::Off,
         };
         Self {
             phones: Phones::new(&dir),
@@ -218,6 +231,7 @@ impl Hub {
             browser,
             events: broadcast::channel(64).0,
             quiet,
+            end_mirror: Default::default(),
         }
     }
 
@@ -272,6 +286,18 @@ impl Hub {
         let _ = self.events.send(Some(json!({"ev": "toast", "text": text})));
     }
 
+    pub async fn set_mirror(&self, to: Mirror) {
+        let from = std::mem::replace(&mut self.state.lock().unwrap().mirror, to);
+        if from == to {
+            return;
+        }
+        if to == Mirror::Showing {
+            // Whatever was playing would keep talking behind the phone's screen.
+            self.show(Screen::Home).await;
+        }
+        self.changed();
+    }
+
     /// The browser is back on Sofa's own page without being asked.
     pub fn left_app(&self) {
         let mut s = self.state.lock().unwrap();
@@ -318,6 +344,8 @@ impl Hub {
         v["apps"] = json!(s.config.apps);
         v["videos"] = json!(s.videos);
         v["phone"] = json!(self.phones.list().iter().map(|f| json!(**f)).collect::<Vec<_>>());
+        v["mirror"] = json!(s.mirror);
+        v["os"] = json!(std::env::consts::OS);
         v["progress"] = json!(s.progress);
         v["sleep_at"] = json!(s.sleep_at);
         v["idle_minutes"] = json!(s.config.idle_minutes);
@@ -450,7 +478,12 @@ impl Hub {
             Msg::Click => self.send(Cmd::Click).await,
             Msg::Scroll { y } if y.is_finite() => self.send(Cmd::Scroll(y.clamp(-3000.0, 3000.0))).await,
             Msg::Scroll { .. } => {}
-            Msg::Home => self.show(Screen::Home).await,
+            Msg::Home => {
+                if self.state.lock().unwrap().mirror == Mirror::Showing {
+                    self.end_mirror.notify_one();
+                }
+                self.show(Screen::Home).await;
+            }
             Msg::Volume { v } => {
                 let v = match v.as_str() {
                     "up" => Volume::Up,
