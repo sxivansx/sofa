@@ -308,7 +308,30 @@ function homeKey(k) {
   place();
 }
 
+// Called just before the browser leaves for an app.
+function splash(app) {
+  const face = el('div');
+  paintBrand(face, app);
+  $('#splash').replaceChildren(face);
+  $('#splash').classList.add('on');
+  return true;
+}
+// Coming back with the browser's own Back can revive this page as it was left.
+addEventListener('pageshow', () => $('#splash').classList.remove('on'));
+
 // ---------- queue ----------
+// A video stays behind its own picture until it is really moving.
+function cover(id) {
+  const c = $('#cover');
+  c.classList.add('on');
+  // The small one is there at once, and the big one lands on top of it.
+  c.style.background = `url(https://i.ytimg.com/vi/${id}/mqdefault.jpg) center/cover`;
+  c.removeAttribute('src');
+  // Without a big picture YouTube sends a tiny grey one.
+  c.onload = () => { if (c.naturalWidth < 200) { c.onload = null; c.src = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`; } };
+  c.src = `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`;
+}
+let covered = null;
 let yt = null, ytReady = false, ytItem = null, ytTick = 0;
 function loadYouTube() {
   if (yt) return;
@@ -322,7 +345,7 @@ function loadYouTube() {
         onReady: () => { ytReady = true; syncQueue(); },
         onStateChange: (e) => {
           if (e.data === YT.PlayerState.ENDED && ytItem) send({ t: 'ended', id: ytItem });
-          if (e.data === YT.PlayerState.PLAYING) showInfo();
+          if (e.data === YT.PlayerState.PLAYING) { showInfo(); setTimeout(() => $('#cover').classList.remove('on'), 1100); }
           if (e.data === YT.PlayerState.PAUSED) showInfo(true);
           reportYt();
         },
@@ -342,10 +365,12 @@ function reportYt() {
 function syncQueue() {
   const on = S.screen.at === 'queue';
   $('#queue').classList.toggle('playing', !!S.now);
+  $('#queue').classList.toggle('alone', !S.queue.length && !(S.now && S.now.by));
   if (S.now) {
     $('#now-title').textContent = S.now.title;
     $('#now-by').textContent = S.now.by ? `Added by ${S.now.by}` : '';
-    $('#up-next').textContent = S.queue.length ? `Next: ${S.queue[0].title}` : 'Nothing after this. Scan to add one';
+    $('#up-next').textContent = S.queue.length ? `Next: ${S.queue[0].title}` : '';
+    if (on && covered !== S.now.id) { covered = S.now.id; cover(S.now.video); showInfo(true); }
     if (on) loadYouTube();
   }
   if (!ytReady) return;
@@ -355,7 +380,7 @@ function syncQueue() {
   } else if ((!on || !S.now) && ytItem && yt.getPlayerState() === 1) {
     yt.pauseVideo();
   }
-  if (!S.now) { ytItem = null; yt.stopVideo(); }
+  if (!S.now) { ytItem = covered = null; yt.stopVideo(); }
 }
 function queueKey(k) {
   if (k === 'Escape') return send({ t: 'home' });

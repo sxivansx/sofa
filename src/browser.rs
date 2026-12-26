@@ -94,7 +94,7 @@ pub fn find(configured: Option<&Path>) -> Result<PathBuf> {
     candidates()
         .into_iter()
         .find(|p| p.is_file())
-        .context("no Chrome, Edge, Brave or Chromium found. Install one, or set `browser` in config.toml")
+        .context("Sofa needs Chrome, Edge, Brave or Chromium. Install one, then open Sofa again.")
 }
 
 #[cfg(target_os = "macos")]
@@ -367,6 +367,10 @@ impl Browser {
                     }
                 }
             }
+            // The new page has drawn itself, so it may have its own background back.
+            Some("Page.domContentEventFired") => {
+                let _ = self.page("Emulation.setDefaultBackgroundColorOverride", json!({})).await;
+            }
             Some("Target.targetDestroyed") => {
                 self.pages.retain(|p| info["targetId"] != p.target);
             }
@@ -389,7 +393,14 @@ impl Browser {
             self.page("Page.removeScriptToEvaluateOnNewDocument", json!({"identifier": id})).await?;
         }
         self.app = None;
+        self.stay_dark().await;
         self.navigate(&self.home.clone()).await
+    }
+
+    /// Between two pages a browser shows white, which no TV does.
+    async fn stay_dark(&self) {
+        let dark = json!({"color": {"r": 14, "g": 15, "b": 17, "a": 1}});
+        let _ = self.page("Emulation.setDefaultBackgroundColorOverride", dark).await;
     }
 
     async fn set_agent(&self, tv: bool) -> Result<()> {
@@ -418,6 +429,14 @@ impl Browser {
 
     async fn open(&mut self, app: App) -> Result<()> {
         self.close_popups().await;
+        if self.app.is_none() {
+            // The tile opens up and fills the screen, and the page loads behind that.
+            let what = json!({"name": app.name, "url": app.url, "color": app.color});
+            if self.eval(&format!("typeof splash === 'function' && splash({what})")).await.is_ok_and(|v| v == true) {
+                tokio::time::sleep(Duration::from_millis(480)).await;
+            }
+        }
+        self.stay_dark().await;
         self.set_agent(app.tv).await?;
         if app.nav == Nav::Spatial && self.script.is_none() {
             let r = self.page("Page.addScriptToEvaluateOnNewDocument", json!({"source": INJECT})).await?;
