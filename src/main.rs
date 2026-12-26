@@ -1,11 +1,13 @@
 mod autostart;
 mod browser;
+mod cast;
 mod cdp;
 mod config;
 mod hub;
 mod media;
 mod mirror;
 mod phone;
+mod power;
 mod server;
 mod volume;
 mod youtube;
@@ -81,6 +83,10 @@ async fn main() -> Result<()> {
     });
     tokio::spawn(hub.clone().watch_sleep_timer());
     let cfg = hub.config();
+    // Kept to this computer, there is nobody to announce anything to.
+    if cfg.cast && !cfg.listen.is_loopback() {
+        tokio::spawn(cast::announce(hub.clone()));
+    }
     // Tests name their own stand-in, so they never start the real one.
     if cfg.mirror
         && (!headless || cfg.uxplay.is_some())

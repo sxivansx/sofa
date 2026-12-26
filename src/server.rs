@@ -44,15 +44,23 @@ files! {
 }
 
 const CSP: &str = "default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube.com; \
-    img-src 'self' https://i.ytimg.com data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws:; frame-ancestors 'none'; base-uri 'none'";
+    img-src 'self' https://i.ytimg.com data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws:; frame-ancestors 'none'; base-uri 'none'";
+
+/// The TV also shows what phones cast, which comes straight from the phone.
+const TV_CSP: &str = "default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube.com; \
+    img-src 'self' data: http: https:; media-src 'self' http: https:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws:; \
+    frame-ancestors 'none'; base-uri 'none'";
 
 pub fn router(hub: Arc<Hub>) -> Router {
     Router::new()
         .route("/ws", get(socket))
         .route("/media/{id}", get(video))
         .route("/photo/{n}", get(photo))
+        .route("/subs/{id}", get(subtitles))
+        .route("/screen", get(screen))
         .route("/phone/{id}", get(phone_file))
         .route("/piece/{request}", post(piece).layer(DefaultBodyLimit::max(phone::PIECE as usize)))
+        .merge(crate::cast::routes())
         .fallback(page)
         .with_state(hub)
 }
@@ -68,7 +76,7 @@ async fn page(ConnectInfo(from): ConnectInfo<SocketAddr>, req: Request) -> Respo
             (header::CONTENT_TYPE, kind),
             (header::CACHE_CONTROL, "no-cache"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            (header::CONTENT_SECURITY_POLICY, CSP),
+            (header::CONTENT_SECURITY_POLICY, if path == "/tv" { TV_CSP } else { CSP }),
             // YouTube's player refuses to start without knowing the page it is on.
             (header::REFERRER_POLICY, "strict-origin-when-cross-origin"),
         ],
@@ -105,6 +113,34 @@ async fn photo(
     match hub.photo_path(n).filter(|_| is_tv(&hub, from, &q)) {
         Some(p) => ServeFile::new(p).oneshot(req).await.into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn subtitles(
+    State(hub): App,
+    ConnectInfo(from): ConnectInfo<SocketAddr>,
+    Path(id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let file = hub.video_path(&id).filter(|_| is_tv(&hub, from, &q)).and_then(|v| crate::media::subtitles(&v));
+    let Some(file) = file else { return StatusCode::NOT_FOUND.into_response() };
+    match tokio::fs::read(file).await {
+        Ok(raw) => ([(header::CONTENT_TYPE, "text/vtt; charset=utf-8")], crate::media::webvtt(&raw)).into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// What the TV is showing, for the owner's phone.
+async fn screen(State(hub): App, headers: HeaderMap) -> Response {
+    let code = headers.get("x-sofa").and_then(|h| h.to_str().ok()).unwrap_or_default();
+    if hub.role(code) != Some(Role::Host) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    match hub.screenshot().await {
+        Some(jpeg) => {
+            ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], jpeg).into_response()
+        }
+        None => StatusCode::SERVICE_UNAVAILABLE.into_response(),
     }
 }
 

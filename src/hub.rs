@@ -3,6 +3,7 @@ use crate::browser::{Cmd, Key};
 use crate::config::{self, App, Config, Nav};
 use crate::media::{self, Video};
 use crate::phone::{Offer, Phones};
+use crate::power::{self, Power};
 use crate::volume::{self, Volume};
 use crate::youtube;
 use serde::{Deserialize, Serialize};
@@ -41,7 +42,20 @@ pub enum Screen {
     Phone {
         id: String,
     },
+    /// Something a phone app cast here.
+    Cast {
+        id: String,
+    },
     Sleep,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Cast {
+    pub id: String,
+    pub url: String,
+    pub title: String,
+    /// "photo", "video" or "audio".
+    pub kind: &'static str,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -68,6 +82,21 @@ pub enum Msg {
         y: f64,
     },
     Click,
+    /// A tap on the picture of the TV, from 0 to 1 each way.
+    Tap {
+        x: f64,
+        y: f64,
+    },
+    /// Put a message on the TV.
+    Say {
+        text: String,
+    },
+    Power {
+        what: Power,
+    },
+    Subtitles,
+    /// The episode after the one that is on.
+    NextVideo,
     Scroll {
         y: f64,
     },
@@ -109,6 +138,10 @@ pub enum Msg {
         by: i32,
     },
     StopPhone,
+    /// Jump to this many seconds in whatever is playing.
+    Seek {
+        at: f64,
+    },
     Sleep {
         minutes: u32,
     },
@@ -161,6 +194,8 @@ struct State {
     /// sent, so it can ask for the last one again.
     last_toast: Option<(Instant, String)>,
     mirror: Mirror,
+    cast: Option<Cast>,
+    volume: (u8, bool),
 }
 
 /// The iPhone's Screen Mirroring.
@@ -221,6 +256,8 @@ impl Hub {
             sleep_at: None,
             last_toast: None,
             mirror: Mirror::Off,
+            cast: None,
+            volume: (100, false),
         };
         Self {
             phones: Phones::new(&dir),
@@ -281,7 +318,21 @@ impl Hub {
         (at.elapsed() < Duration::from_secs(4)).then(|| json!({"ev": "toast", "text": text}))
     }
 
+    /// Say it on top of an app, whose page doesn't get Sofa's own messages.
+    fn note(&self, text: &str) {
+        if matches!(self.state.lock().unwrap().screen, Screen::App { .. }) {
+            let _ = self.browser.try_send(Cmd::Note(text.into()));
+        }
+    }
+
+    pub async fn screenshot(&self) -> Option<Vec<u8>> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.send(Cmd::Shot(tx)).await;
+        tokio::time::timeout(Duration::from_secs(4), rx).await.ok()?.ok()
+    }
+
     pub fn toast(&self, text: &str) {
+        self.note(text);
         self.state.lock().unwrap().last_toast = Some((Instant::now(), text.into()));
         let _ = self.events.send(Some(json!({"ev": "toast", "text": text})));
     }
@@ -345,6 +396,8 @@ impl Hub {
         v["videos"] = json!(s.videos);
         v["phone"] = json!(self.phones.list().iter().map(|f| json!(**f)).collect::<Vec<_>>());
         v["mirror"] = json!(s.mirror);
+        v["cast"] = json!(s.cast);
+        v["volume"] = json!(s.volume);
         v["os"] = json!(std::env::consts::OS);
         v["progress"] = json!(s.progress);
         v["sleep_at"] = json!(s.sleep_at);
@@ -374,6 +427,86 @@ impl Hub {
         self.state.lock().unwrap().screen = screen;
         self.changed();
         self.send(Cmd::Home).await;
+    }
+
+    pub async fn go_home(&self) {
+        self.show(Screen::Home).await;
+    }
+
+    pub fn on_youtube(&self) -> bool {
+        matches!(&self.state.lock().unwrap().screen, Screen::App { name } if name == "YouTube")
+    }
+
+    /// Tell the player on the TV page to do something.
+    pub fn player(&self, action: &str, at: f64) {
+        let _ = self.events.send(Some(json!({"ev": "player", "do": action, "at": at})));
+    }
+
+    /// Get something ready to play. Apps send the address first and "play" after.
+    pub async fn cast_set(&self, url: String, title: &str, kind: &'static str) {
+        let cast = Cast { id: config::token(), url, title: clip(title, 100), kind };
+        let showing = {
+            let mut s = self.state.lock().unwrap();
+            s.cast = Some(cast);
+            s.progress = None;
+            matches!(s.screen, Screen::Cast { .. })
+        };
+        // Swiping through photos sends one address after another.
+        if showing {
+            self.cast_play().await;
+        }
+    }
+
+    pub async fn cast_play(&self) -> bool {
+        let (id, on) = {
+            let s = self.state.lock().unwrap();
+            let Some(c) = &s.cast else { return false };
+            (c.id.clone(), matches!(&s.screen, Screen::Cast { id } if *id == c.id))
+        };
+        if on {
+            self.player("play", 0.0);
+        } else {
+            self.state.lock().unwrap().progress = None;
+            self.show(Screen::Cast { id }).await;
+        }
+        true
+    }
+
+    pub async fn cast_stop(&self) {
+        let on = matches!(self.state.lock().unwrap().screen, Screen::Cast { .. });
+        if on {
+            self.show(Screen::Home).await;
+        }
+    }
+
+    /// In DLNA's words, what is cast, and how far along it is.
+    pub fn cast_status(&self) -> (&'static str, Option<Cast>, (f64, f64)) {
+        let s = self.state.lock().unwrap();
+        let state = match (&s.cast, &s.screen, &s.progress) {
+            (None, ..) => "NO_MEDIA_PRESENT",
+            (Some(c), Screen::Cast { .. }, _) if c.kind == "photo" => "PLAYING",
+            (_, Screen::Cast { .. }, None) => "TRANSITIONING",
+            (_, Screen::Cast { .. }, Some((.., true))) => "PLAYING",
+            (_, Screen::Cast { .. }, _) => "PAUSED_PLAYBACK",
+            _ => "STOPPED",
+        };
+        let at = match (&s.screen, s.progress) {
+            (Screen::Cast { .. }, Some((at, length, _))) => (at, length),
+            _ => (0.0, 0.0),
+        };
+        (state, s.cast.clone(), at)
+    }
+
+    pub fn cast_volume(&self) -> (u8, bool) {
+        self.state.lock().unwrap().volume
+    }
+
+    pub fn set_cast_volume(&self, level: Option<u8>, mute: Option<bool>) {
+        {
+            let v = &mut self.state.lock().unwrap().volume;
+            *v = (level.unwrap_or(v.0), mute.unwrap_or(v.1));
+        }
+        self.changed();
     }
 
     pub async fn show_phone(&self, id: &str) -> Result<(), String> {
@@ -476,6 +609,39 @@ impl Hub {
             }
             Msg::Move { .. } => {}
             Msg::Click => self.send(Cmd::Click).await,
+            Msg::Tap { x, y } => {
+                if (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y) {
+                    self.send(Cmd::Tap(x, y)).await;
+                }
+            }
+            Msg::Say { text } => {
+                let text = clip(&text, 140);
+                if !text.is_empty() {
+                    let _ = self.events.send(Some(json!({"ev": "say", "text": text})));
+                    self.note(&text);
+                }
+            }
+            Msg::Power { what } => {
+                if !self.quiet && !tokio::task::spawn_blocking(move || power::go(what)).await.unwrap_or(false) {
+                    return Err("The computer didn't allow that".into());
+                }
+            }
+            Msg::Subtitles => self.player("subs", 0.0),
+            Msg::NextVideo => {
+                let next = {
+                    let s = self.state.lock().unwrap();
+                    let Screen::Video { id } = &s.screen else { return Ok(()) };
+                    media::next(&s.videos, id).map(|v| (v.id.clone(), v.title.clone()))
+                };
+                match next {
+                    Some((id, title)) => {
+                        self.state.lock().unwrap().progress = None;
+                        self.show(Screen::Video { id }).await;
+                        self.toast(&format!("Next: {title}"));
+                    }
+                    None => self.show(Screen::Home).await,
+                }
+            }
             Msg::Scroll { y } if y.is_finite() => self.send(Cmd::Scroll(y.clamp(-3000.0, 3000.0))).await,
             Msg::Scroll { .. } => {}
             Msg::Home => {
@@ -585,6 +751,8 @@ impl Hub {
                     None => self.show(Screen::Home).await,
                 }
             }
+            Msg::Seek { at } if at.is_finite() => self.player("seek", at.max(0.0)),
+            Msg::Seek { .. } => {}
             Msg::StopPhone => {
                 self.phones.clear();
                 self.show(Screen::Home).await;
@@ -635,7 +803,15 @@ impl Hub {
                 let (at, length) = (tidy(at), tidy(length));
                 let is_file = {
                     let mut s = self.state.lock().unwrap();
-                    s.progress = Some((at, length, playing));
+                    // A last report from something that was just closed isn't news.
+                    let current = match &s.screen {
+                        Screen::Video { id: on } | Screen::Phone { id: on } | Screen::Cast { id: on } => *on == id,
+                        Screen::Queue => id == "queue",
+                        _ => false,
+                    };
+                    if current {
+                        s.progress = Some((at, length, playing));
+                    }
                     let is_file = s.videos.iter().any(|v| v.id == id);
                     if is_file {
                         // Finished, or barely started: begin from the top next time.
@@ -669,7 +845,7 @@ impl Hub {
         Ok(())
     }
 
-    async fn open(&self, app: App) {
+    pub async fn open(&self, app: App) {
         self.state.lock().unwrap().screen = Screen::App { name: app.name.clone() };
         self.changed();
         self.send(Cmd::Open(app)).await;

@@ -15,7 +15,9 @@
 <div id="gate"><h1>Sofa</h1><p id="gate-text">Connecting to the TV</p></div>
 
 <div id="app" hidden>
-  <header><p id="status"></p></header>
+  <header><p id="status"></p>
+    <div id="playing" hidden><input type="range" id="seek" min="0" step="1" aria-label="Position"><p><span id="pos"></span><span id="len"></span></p></div>
+  </header>
 
   <section id="tab-remote">
     <div id="surface">
@@ -26,6 +28,7 @@
         <button data-k="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
         <button data-k="down" aria-label="Down"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
       </div>
+      <div id="mirror" hidden><img id="tv-picture" alt="What is on the TV"></div>
       <div id="pad" hidden><p>Slide to move, tap to click, two fingers to scroll</p></div>
     </div>
     <div class="keys">
@@ -38,10 +41,12 @@
       <button data-v="mute"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10zM17 10l4 4M21 10l-4 4"/></svg>Mute</button>
       <button data-v="up"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>Louder</button>
     </div>
-    <div class="keys two">
+    <div class="keys">
       <button id="mode">Use trackpad</button>
+      <button id="see">See the TV</button>
       <button id="type">Type</button>
     </div>
+    <div class="keys two" id="video-keys" hidden><button id="subs">Subtitles</button><button id="next-video">Next episode</button></div>
     <form id="typing" hidden><input id="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Goes straight to the TV" aria-label="Type on the TV"><button>Enter</button></form>
   </section>
 
@@ -49,11 +54,13 @@
     <form id="link"><input inputmode="url" autocapitalize="off" autocomplete="off" placeholder="Paste a link to open on the TV" aria-label="Link to open"><button>Open</button></form>
     <div id="apps"></div>
     <h2>On this phone</h2>
-    <button class="wide" id="choose">Show photos or videos on the TV</button>
-    <input type="file" id="files" accept="image/*,video/*" multiple hidden>
+    <button class="wide" id="choose">Show photos, videos or music on the TV</button>
+    <input type="file" id="files" accept="image/*,video/*,audio/*" multiple hidden>
     <p class="hint" id="files-hint" hidden></p>
     <ul id="phone-files"></ul>
     <button class="wide" id="stop-phone" hidden>Stop showing them</button>
+    <h2>Cast from other apps</h2>
+    <p class="hint" id="cast-hint">In the YouTube app, tap Cast and pick Sofa. Many Android gallery and video apps can cast here too.</p>
     <h2>Mirror a phone</h2>
     <p class="hint" id="mirror-iphone"></p>
     <p class="hint" id="mirror-android"></p>
@@ -71,6 +78,8 @@
   </section>
 
   <section id="tab-more" hidden>
+    <h2>Put a message on the TV</h2>
+    <form id="say"><input maxlength="140" placeholder="Dinner is ready" aria-label="Message for the TV"><button>Show</button></form>
     <h2>Sleep timer</h2>
     <div class="keys four" id="sleep"><button data-m="15">15 min</button><button data-m="30">30 min</button><button data-m="60">1 hour</button><button data-m="0">Off</button></div>
     <p id="sleep-text" class="hint"></p>
@@ -89,6 +98,8 @@
     <button class="wide" id="new-code">Make a new guest code</button>
     <h2>Videos</h2>
     <button class="wide" id="rescan">Look for new videos and photos</button>
+    <h2>TV computer</h2>
+    <div class="keys" id="power"><button data-p="sleep">Sleep</button><button data-p="restart">Restart</button><button data-p="off">Turn off</button></div>
   </section>
 
   <nav>

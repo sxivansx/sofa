@@ -45,6 +45,10 @@ pub struct Config {
     pub idle_minutes: u32,
     pub browser: Option<PathBuf>,
     pub browser_args: Vec<String>,
+    /// Let phone apps on this network find the TV with their Cast button.
+    pub cast: bool,
+    /// Tells this TV apart from others. Phones remember it.
+    pub device_id: String,
     /// Receive the iPhone's Screen Mirroring, when UxPlay is installed.
     pub mirror: bool,
     /// Where UxPlay is, if Sofa can't find it.
@@ -77,6 +81,8 @@ impl Default for Config {
             idle_minutes: 5,
             browser: None,
             browser_args: vec![],
+            cast: true,
+            device_id: token(),
             mirror: true,
             uxplay: None,
             media_dirs: dirs::video_dir().into_iter().collect(),
@@ -118,6 +124,9 @@ pub fn load(dir: &Path) -> Result<Config> {
             // An emptied token must never mean "anyone may connect".
             if c.host_token.len() < 16 {
                 c.host_token = token();
+            }
+            if c.device_id.len() != 32 || !c.device_id.is_ascii() {
+                c.device_id = token();
             }
             if c.guest_token.len() < 16 || c.guest_token == c.host_token {
                 c.guest_token = token();

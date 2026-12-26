@@ -48,6 +48,7 @@ function connect() {
 }
 // Phones drop the connection when they lock, so pick it up again at once.
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) look();
   if (document.hidden || !ws || ws.readyState < 2 || !token) return;
   clearTimeout(retry); wait = 500; connect();
 });
@@ -82,11 +83,55 @@ $$('[data-k]').forEach((b) => {
 });
 $('#go-home').onclick = () => { send({ t: 'home' }); buzz(); };
 $$('[data-v]').forEach((b) => (b.onclick = () => { send({ t: 'volume', v: b.dataset.v }); buzz(); }));
-$('#mode').onclick = () => {
-  const pad = $('#pad').hidden;
-  $('#pad').hidden = !pad; $('#dpad').hidden = pad;
-  $('#mode').textContent = pad ? 'Use arrows' : 'Use trackpad';
+let surface = 'dpad';
+function use(what) {
+  surface = what;
+  for (const s of ['dpad', 'pad', 'mirror']) $('#' + s).hidden = s !== what;
+  $('#mode').textContent = what === 'dpad' ? 'Use trackpad' : 'Use arrows';
+  $('#see').classList.toggle('on', what === 'mirror');
+  look();
+}
+$('#mode').onclick = () => use(surface === 'dpad' ? 'pad' : 'dpad');
+$('#see').onclick = () => use(surface === 'mirror' ? 'dpad' : 'mirror');
+
+// A picture of the TV, a new one as soon as the last has arrived.
+let looking = false;
+async function look() {
+  if (looking) return;
+  looking = true;
+  const img = $('#tv-picture');
+  while (surface === 'mirror' && !$('#tab-remote').hidden && !document.hidden && ws && ws.readyState === 1) {
+    try {
+      const r = await fetch('/screen', { headers: { 'x-sofa': token } });
+      if (r.ok) { const old = img.src; img.src = URL.createObjectURL(await r.blob()); await img.decode().catch(() => {}); if (old) URL.revokeObjectURL(old); }
+    } catch { /* try again */ }
+    await new Promise((f) => setTimeout(f, 400));
+  }
+  looking = false;
+}
+$('#tv-picture').onclick = (e) => {
+  const b = e.target.getBoundingClientRect();
+  send({ t: 'tap', x: (e.clientX - b.left) / b.width, y: (e.clientY - b.top) / b.height }); buzz();
 };
+
+// ---------- what is playing ----------
+let spot = null, dragging = false;
+$('#seek').oninput = () => { dragging = true; $('#pos').textContent = clock(+$('#seek').value); };
+$('#seek').onchange = () => { dragging = false; send({ t: 'seek', at: +$('#seek').value }); if (spot) { spot.at = +$('#seek').value; spot.when = Date.now(); } };
+function drawSpot() {
+  $('#playing').hidden = !spot;
+  if (!spot || dragging) return;
+  // The TV reports every few seconds, so count along in between.
+  const at = Math.min(spot.length, spot.at + (spot.on ? (Date.now() - spot.when) / 1000 : 0));
+  $('#seek').max = Math.floor(spot.length); $('#seek').value = at;
+  $('#pos').textContent = clock(at); $('#len').textContent = clock(spot.length);
+}
+setInterval(drawSpot, 1000);
+$('#subs').onclick = () => send({ t: 'subtitles' });
+$('#next-video').onclick = () => send({ t: 'next_video' });
+$$('#power button').forEach((b) => (b.onclick = () => {
+  if (confirm(`${b.textContent} the TV computer?${b.dataset.p === 'restart' ? '' : " You can't turn it on again from the phone."}`) && send({ t: 'power', what: b.dataset.p })) toast('Done');
+}));
 
 const fingers = new Map();
 let moved = 0, most = 0, acc = { x: 0, y: 0, s: 0 }, queued = false;
@@ -157,6 +202,7 @@ async function sendPiece(m) {
 function tab(name) {
   for (const t of ['remote', 'apps', 'queue', 'more']) $('#tab-' + t).hidden = t !== name;
   $$('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
+  look();
 }
 $$('nav button').forEach((b) => (b.onclick = () => tab(b.dataset.tab)));
 
@@ -167,6 +213,7 @@ const field = (form, fn) => (form.onsubmit = (e) => {
   if (v && fn(v)) { i.value = ''; i.blur(); }
 });
 field($('#link'), (url) => { const ok = send({ t: 'open_link', url }); if (ok) tab('remote'); return ok; });
+field($('#say'), (text) => { const ok = send({ t: 'say', text }); if (ok) toast('It is on the TV'); return ok; });
 field($('#add'), (url) => {
   if (S.role === 'guest' && !$('#my-name').value.trim()) { toast('Add your name first'); $('#my-name').focus(); return false; }
   return send({ t: 'add', url, by: S.role === 'guest' ? $('#my-name').value.trim() : S.name });
@@ -212,8 +259,12 @@ function render() {
     : at === 'video' ? `Playing ${(S.videos.find((v) => v.id === S.screen.id) || {}).title || 'a video'}`
     : S.mirror === 'showing' ? "Showing a phone's screen"
     : at === 'phone' ? `Showing ${(S.phone.find((f) => f.id === S.screen.id) || {}).name || 'a file from a phone'}`
+    : at === 'cast' ? `Playing ${(S.cast && S.cast.title) || 'something from a phone app'}`
     : at === 'queue' ? (title ? `Playing ${title}` : 'Waiting for the first video') : 'On the home screen';
 
+  const media = ['video', 'phone', 'cast', 'queue'].includes(at) && S.progress && S.progress[1] > 0;
+  if (changed('spot', media ? S.progress : null)) { spot = media ? { at: S.progress[0], length: S.progress[1], on: S.progress[2], when: Date.now() } : null; drawSpot(); }
+  $('#video-keys').hidden = at !== 'video';
   if (changed('apps', S.apps)) {
     $('#apps').replaceChildren(...S.apps.map((a) => { const b = btn(a.name, '', () => { if (send({ t: 'open_app', id: a.id })) tab('remote'); }); b.style.background = a.color; return b; }));
     $('#edit-apps').replaceChildren(...S.apps.map((a, i) => {

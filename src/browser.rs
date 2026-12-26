@@ -13,6 +13,16 @@ use tokio::sync::mpsc;
 
 /// YouTube serves its TV interface only to browsers that say they are a TV.
 const TV_AGENT: &str = "Mozilla/5.0 (PS4; Leanback Shell) Cobalt/26.lts.0-qa; compatible; Sofa/0.1";
+/// Draws a message on somebody else's page, without needing any of its styles.
+const NOTE: &str = "(text) => {
+  const old = document.getElementById('__sofa_note'); if (old) old.remove();
+  const d = document.createElement('div');
+  d.id = '__sofa_note'; d.textContent = text;
+  d.style.cssText = 'all:initial;position:fixed;z-index:2147483647;top:4vh;left:50%;transform:translateX(-50%);max-width:70vw;'
+    + 'background:#f2f0ea;color:#121211;padding:1.6vh 2.4vh;border-radius:1vh;font:500 3vh system-ui,sans-serif';
+  document.documentElement.append(d);
+  setTimeout(() => d.remove(), 7000);
+}";
 const INJECT: &str = include_str!("inject.js");
 
 #[derive(Debug)]
@@ -26,6 +36,12 @@ pub enum Cmd {
     Move(f64, f64),
     Click,
     Scroll(f64),
+    /// Click here, as a share of the width and height.
+    Tap(f64, f64),
+    /// A picture of what is on the TV, as JPEG.
+    Shot(tokio::sync::oneshot::Sender<Vec<u8>>),
+    /// Say something on top of an app.
+    Note(String),
     Quit,
 }
 
@@ -461,6 +477,26 @@ impl Browser {
                 self.mouse("mouseMoved", self.pointer, "none").await?;
             }
             Cmd::Click => self.click(self.pointer).await?,
+            Cmd::Tap(x, y) => {
+                let size = self.eval("[innerWidth, innerHeight]").await?;
+                let (w, h) = (size[0].as_f64().unwrap_or(1920.0), size[1].as_f64().unwrap_or(1080.0));
+                self.click((x * w, y * h)).await?;
+            }
+            Cmd::Shot(to) => {
+                // Half size is plenty on a phone, and quick on an old computer.
+                let size = self.eval("[innerWidth, innerHeight]").await?;
+                let clip = json!({"x": 0, "y": 0, "width": size[0], "height": size[1], "scale": 0.5});
+                let p = json!({"format": "jpeg", "quality": 55, "clip": clip, "optimizeForSpeed": true});
+                let r = self.page("Page.captureScreenshot", p).await?;
+                use base64::Engine;
+                let data = base64::engine::general_purpose::STANDARD.decode(r["data"].as_str().unwrap_or_default())?;
+                let _ = to.send(data);
+            }
+            Cmd::Note(text) => {
+                if self.app.is_some() {
+                    self.eval(&format!("({NOTE})({})", json!(text))).await?;
+                }
+            }
             Cmd::Scroll(dy) => {
                 let (x, y) = self.pointer;
                 let p = json!({"type": "mouseWheel", "x": x, "y": y, "deltaX": 0, "deltaY": dy});

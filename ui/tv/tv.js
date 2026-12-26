@@ -20,6 +20,8 @@ function connect() {
     const m = JSON.parse(e.data);
     if (m.ev === 'state') { S = m; render(); }
     if (m.ev === 'toast') toast(m.text);
+    if (m.ev === 'player' && S) control(m);
+    if (m.ev === 'say') say(m.text);
   };
   ws.onclose = () => { document.body.classList.add('offline'); setTimeout(connect, 1500); };
 }
@@ -42,6 +44,13 @@ function toast(text) {
   $('#toast').classList.add('on');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 3500);
+}
+let sayTimer;
+function say(text) {
+  $('#say').textContent = text;
+  $('#say').classList.add('on');
+  clearTimeout(sayTimer);
+  sayTimer = setTimeout(() => $('#say').classList.remove('on'), 9000);
 }
 let infoTimer;
 function showInfo(stay) {
@@ -141,7 +150,7 @@ function drawHome() {
     grid.forEach((r) => {
       const row = el('section', 'row'), strip = el('div', 'strip');
       row.append(el('h3', '', r.title), strip);
-      r.items.forEach((i) => {
+      r.items.forEach((i, n) => {
         const t = el('div', 'tile'), f = el('div', 'face');
         if (i.color) f.style.backgroundColor = i.color;
         if (i.thumb) f.style.backgroundImage = `url(https://i.ytimg.com/vi/${i.thumb}/mqdefault.jpg)`;
@@ -151,6 +160,7 @@ function drawHome() {
         if (i.seen) { const s = el('div', 'seen'), b = el('i'); b.style.width = Math.min(100, i.seen * 100) + '%'; s.append(b); f.append(s); }
         t.append(f);
         if (i.sub) t.append(el('p', '', i.sub));
+        t.onclick = () => { focus.row = grid.findIndex((x) => x.key === r.key); focus.cols[r.key] = n; lastKey = Date.now(); homeKey('Enter'); };
         strip.append(t);
       });
       track.append(row);
@@ -251,39 +261,63 @@ function queueKey(k) {
 
 // ---------- videos on this computer ----------
 const player = $('#player');
-let playing = null, stillPhoto = false;
+let playing = null, stillPhoto = false, slides = false, subsOn = localStorage.getItem('subs') !== 'off';
+function toggleSubs() {
+  const t = player.textTracks[0];
+  if (!t || !player.querySelector('track')) return toast('No subtitles for this one');
+  subsOn = !subsOn;
+  localStorage.setItem('subs', subsOn ? 'on' : 'off');
+  t.mode = subsOn ? 'showing' : 'hidden';
+  toast(subsOn ? 'Subtitles on' : 'Subtitles off');
+}
 // Your own videos, and whatever a phone is showing, share one screen.
-const onScreen = () => (S.screen.at === 'video' || S.screen.at === 'phone' ? S.screen.id : null);
+const onScreen = () => (['video', 'phone', 'cast'].includes(S.screen.at) ? S.screen.id : null);
 function syncVideo() {
   const id = onScreen();
+  if (S.screen.at === 'cast') { player.volume = S.volume[0] / 100; player.muted = S.volume[1]; } else { player.volume = 1; player.muted = false; }
   if (id === playing) return;
-  if (playing) { reportVideo(); player.pause(); player.removeAttribute('src'); player.load(); $('#photo').removeAttribute('src'); }
+  if (playing) { reportVideo(); player.pause(); player.removeAttribute('src'); player.replaceChildren(); player.load(); $('#photo').removeAttribute('src'); }
   playing = id;
   stillPhoto = false;
-  $('#video').classList.remove('photo');
+  $('#video').classList.remove('photo', 'audio');
   if (!id) return;
-  const phone = S.screen.at === 'phone';
-  const v = (phone ? S.phone : S.videos).find((x) => x.id === id);
-  $('#video-title').textContent = v ? v.name || v.title : '';
-  $('#video-time').textContent = phone ? 'Getting it from the phone' : '';
+  const at = S.screen.at;
+  const v = at === 'cast' ? S.cast : (at === 'phone' ? S.phone : S.videos).find((x) => x.id === id);
+  if (at === 'cast' && (!v || v.id !== id)) return;
+  $('#video-title').textContent = v ? v.name || v.title || 'From a phone' : '';
+  $('#video-time').textContent = at === 'video' ? '' : 'Getting it from the phone';
   $('#video .bar i').style.width = 0;
-  const src = `/${phone ? 'phone' : 'media'}/${id}?k=${token}`;
+  const src = at === 'cast' ? v.url : `/${at === 'phone' ? 'phone' : 'media'}/${id}?k=${token}`;
   if (v && v.kind === 'photo') {
     stillPhoto = true;
     $('#video').classList.add('photo');
     $('#photo').src = src;
   } else {
+    $('#video').classList.toggle('audio', !!v && v.kind === 'audio');
     player.src = src;
+    if (at === 'video' && v && v.subs) {
+      const t = el('track'); t.kind = 'subtitles'; t.src = `/subs/${id}?k=${token}`; t.default = true;
+      player.append(t); t.track.mode = subsOn ? 'showing' : 'hidden';
+    }
     player.onloadedmetadata = () => { if (v && v.at) player.currentTime = v.at; };
     player.play().catch(() => {});
   }
   showInfo();
 }
-$('#photo').onerror = () => { if (stillPhoto) { toast("The TV can't show that photo"); send({ t: 'step_phone', by: 1 }); } };
-const finished = () => send(S.screen.at === 'phone' ? { t: 'step_phone', by: 1 } : { t: 'home' });
-const reportVideo = () => playing && S.screen.at === 'video' && player.duration && send({ t: 'progress', id: playing, at: player.currentTime, length: player.duration, playing: !player.paused });
+$('#photo').onerror = () => { if (stillPhoto) { toast("The TV can't show that photo"); finished(); } };
+const finished = () => send(S.screen.at === 'phone' ? { t: 'step_phone', by: 1 } : S.screen.at === 'video' ? { t: 'next_video' } : { t: 'home' });
+const reportVideo = () => playing && player.duration && Number.isFinite(player.duration) && send({ t: 'progress', id: playing, at: player.currentTime, length: player.duration, playing: !player.paused });
 player.onpause = () => { if (!player.ended) { showInfo(true); reportVideo(); } };
-player.onplay = () => showInfo();
+player.onplay = () => { showInfo(); reportVideo(); };
+player.onseeked = () => reportVideo();
+function control(m) {
+  if (S.screen.at === 'queue') { if (ytReady && ytItem && m.do === 'seek') { yt.seekTo(m.at, true); setTimeout(reportYt, 300); } return; }
+  if (!playing || stillPhoto) return;
+  if (m.do === 'subs') return toggleSubs();
+  if (m.do === 'play') player.play().catch(() => {});
+  if (m.do === 'pause') player.pause();
+  if (m.do === 'seek') { player.currentTime = Math.min(m.at, player.duration || m.at); showInfo(); }
+}
 player.onended = () => { reportVideo(); finished(); };
 player.onerror = () => { if (playing) { toast("The TV can't play that file"); finished(); } };
 player.ontimeupdate = () => {
@@ -293,18 +327,24 @@ player.ontimeupdate = () => {
 function videoKey(k) {
   if (k === 'Escape') return send({ t: 'home' });
   if (stillPhoto) {
+    if (S.screen.at === 'cast') return;
+    if (k === ' ' || k === 'Enter') { slides = !slides; toast(slides ? 'Slideshow on' : 'Slideshow off'); }
     if (k === 'ArrowLeft' || k === 'ArrowRight') send({ t: 'step_phone', by: k === 'ArrowLeft' ? -1 : 1 });
     return showInfo();
   }
   if (k === ' ' || k === 'Enter') player.paused ? player.play().catch(() => {}) : player.pause();
   if (k === 'ArrowLeft') player.currentTime -= 10;
   if (k === 'ArrowRight') player.currentTime += 10;
+  if (k === 'ArrowUp') toggleSubs();
   showInfo(player.paused);
 }
 setInterval(() => {
-  if (playing && !player.paused) reportVideo();
+  if (playing && !player.paused && S.screen.at !== 'cast') reportVideo();
   if (ytItem) reportYt();
 }, 5000);
+setInterval(() => { if (slides && stillPhoto && S.screen.at === 'phone') send({ t: 'step_phone', by: 1 }); }, 7000);
+// Phone apps ask how far along it is every second.
+setInterval(() => { if (playing && !player.paused && S.screen.at === 'cast') reportVideo(); }, 1000);
 setInterval(() => {
   if (ytReady && ytItem && yt.getDuration()) $('#queue .bar i').style.width = (yt.getCurrentTime() / yt.getDuration()) * 100 + '%';
 }, 1000);
@@ -337,6 +377,39 @@ function tick() {
 }
 setInterval(tick, 1000);
 
+// Keep the screen on, except when it was asked to go dark. A video holds it on too.
+let awake = null;
+async function stayAwake() {
+  const want = S && S.screen.at !== 'sleep' && !document.hidden;
+  try {
+    if (want && !awake) { awake = await navigator.wakeLock.request('screen'); awake.onrelease = () => (awake = null); }
+    if (!want && awake) await awake.release();
+  } catch { /* the browser said no */ }
+}
+setInterval(stayAwake, 10000);
+
+// A game controller works as a remote on Sofa's own screens.
+const PAD = { 0: 'Enter', 1: 'Escape', 3: ' ', 9: 'Enter', 12: 'ArrowUp', 13: 'ArrowDown', 14: 'ArrowLeft', 15: 'ArrowRight' };
+const held = {};
+function pads() {
+  const now = Date.now(), down = new Set();
+  for (const g of navigator.getGamepads()) {
+    if (!g) continue;
+    g.buttons.forEach((b, i) => b.pressed && PAD[i] && down.add(PAD[i]));
+    if (g.axes[0] < -0.6) down.add('ArrowLeft'); if (g.axes[0] > 0.6) down.add('ArrowRight');
+    if (g.axes[1] < -0.6) down.add('ArrowUp'); if (g.axes[1] > 0.6) down.add('ArrowDown');
+  }
+  for (const k of Object.keys(held)) if (!down.has(k)) delete held[k];
+  for (const k of down) {
+    if (held[k] && (now < held[k] || !k.startsWith('Arrow'))) continue;
+    held[k] = now + (held[k] ? 130 : 400);
+    dispatchEvent(new KeyboardEvent('keydown', { key: k }));
+  }
+}
+let padTimer = 0;
+addEventListener('gamepadconnected', () => { padTimer ||= setInterval(pads, 30); });
+addEventListener('gamepaddisconnected', () => { if (![...navigator.getGamepads()].some(Boolean)) { clearInterval(padTimer); padTimer = 0; } });
+
 // ---------- everything ----------
 let lastScreen = '';
 function render() {
@@ -363,7 +436,7 @@ addEventListener('keydown', (e) => {
   const at = S.screen.at;
   if (at === 'home') homeKey(e.key);
   else if (at === 'queue') queueKey(e.key);
-  else if (at === 'video' || at === 'phone') videoKey(e.key);
+  else if (at === 'video' || at === 'phone' || at === 'cast') videoKey(e.key);
   else if (at === 'sleep') send({ t: 'home' });
 });
 addEventListener('resize', () => S && place());

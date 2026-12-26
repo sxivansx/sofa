@@ -31,7 +31,7 @@ pub struct Offer {
 pub struct File {
     pub id: String,
     pub name: String,
-    /// "photo" or "video".
+    /// "photo", "video" or "audio".
     pub kind: &'static str,
     #[serde(skip)]
     pub mime: &'static str,
@@ -71,6 +71,11 @@ fn known(mime: &str, name: &str) -> Option<(&'static str, &'static str)> {
         ("image/webp", _) | ("", "webp") => ("photo", "image/webp"),
         ("image/gif", _) | ("", "gif") => ("photo", "image/gif"),
         ("image/avif", _) | ("", "avif") => ("photo", "image/avif"),
+        ("audio/mpeg" | "audio/mp3", _) | ("", "mp3") => ("audio", "audio/mpeg"),
+        ("audio/mp4" | "audio/x-m4a" | "audio/m4a" | "audio/aac", _) | ("", "m4a") => ("audio", "audio/mp4"),
+        ("audio/flac" | "audio/x-flac", _) | ("", "flac") => ("audio", "audio/flac"),
+        ("audio/ogg" | "audio/opus", _) | ("", "ogg" | "opus") => ("audio", "audio/ogg"),
+        ("audio/wav" | "audio/x-wav" | "audio/wave", _) | ("", "wav") => ("audio", "audio/wav"),
         ("video/webm", _) | ("", "webm") => ("video", "video/webm"),
         // iPhone .mov files play once they are called MP4.
         (m, _) if m.starts_with("video/") => ("video", "video/mp4"),
