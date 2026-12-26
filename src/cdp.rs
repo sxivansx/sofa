@@ -4,7 +4,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
@@ -16,6 +16,7 @@ pub struct Cdp {
     out: mpsc::UnboundedSender<Message>,
     pending: Pending,
     next: AtomicU64,
+    dead: Arc<AtomicBool>,
 }
 
 impl Cdp {
@@ -34,6 +35,8 @@ impl Cdp {
             }
         });
         let waiting = pending.clone();
+        let dead = Arc::new(AtomicBool::new(false));
+        let died = dead.clone();
         tokio::spawn(async move {
             while let Some(Ok(m)) = stream.next().await {
                 let Message::Text(t) = m else { continue };
@@ -45,19 +48,29 @@ impl Cdp {
                         }
                     }
                     None => {
+                        // A crashed page never answers, so nothing should wait for it.
+                        if v["method"] == "Target.targetCrashed" {
+                            died.store(true, Ordering::Relaxed);
+                            waiting.lock().unwrap().clear();
+                        }
                         let _ = ev_tx.send(v);
                     }
                 }
             }
             waiting.lock().unwrap().clear();
         });
-        Ok((Self { out, pending, next: AtomicU64::new(1) }, ev_rx))
+        Ok((Self { out, pending, next: AtomicU64::new(1), dead }, ev_rx))
     }
 
     pub async fn call(&self, session: Option<&str>, method: &str, params: Value) -> Result<Value> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.pending.lock().unwrap().insert(id, tx);
+        // Checked after adding, so a crash at this very moment is still noticed.
+        if self.dead.load(Ordering::Relaxed) {
+            self.pending.lock().unwrap().remove(&id);
+            bail!("the page crashed");
+        }
         let mut msg = json!({"id": id, "method": method, "params": params});
         if let Some(s) = session {
             msg["sessionId"] = s.into();
