@@ -79,8 +79,11 @@ impl Free {
 
 /// "OpenTTD 16.0" in a Start menu is OpenTTD, but "SuperTuxKart" isn't SuperTux.
 pub fn is_free(program: &str) -> bool {
-    let p = plain(program);
-    FREE.iter().any(|f| p.strip_prefix(&f.id()).is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit())))
+    FREE.iter().any(|f| is(&f.id(), program))
+}
+
+pub fn is(id: &str, program: &str) -> bool {
+    plain(program).strip_prefix(id).is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit()))
 }
 
 pub fn find(id: &str) -> Option<&'static Free> {

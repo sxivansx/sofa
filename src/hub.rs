@@ -805,6 +805,11 @@ impl Hub {
         self.state.lock().unwrap().games.iter().find(|g| g.id == id).cloned()
     }
 
+    fn has_game(&self, id: &str) -> bool {
+        let s = self.state.lock().unwrap();
+        s.games.iter().chain(&s.programs).any(|g| store::is(id, &g.name))
+    }
+
     pub async fn find_games(&self) {
         let Ok((mut games, mut programs)) = tokio::task::spawn_blocking(installed::scan).await else { return };
         let cfg = self.config();
@@ -829,7 +834,7 @@ impl Hub {
     async fn get_games(self: &Arc<Self>) {
         loop {
             let Some(id) = self.state.lock().unwrap().getting.front().cloned() else { return };
-            let (quiet, far) = (self.quiet, self.clone());
+            let (quiet, far, new) = (self.quiet, self.clone(), id.clone());
             let done = tokio::task::spawn_blocking(move || {
                 let Some(game) = store::find(&id) else { return Ok(String::new()) };
                 if quiet {
@@ -841,7 +846,14 @@ impl Hub {
             });
             let said = done.await.unwrap_or_else(|_| Err("That didn't download".into()));
             if said.is_ok() {
-                self.find_games().await;
+                // The system may need a moment before it lists a new game.
+                for _ in 0..15 {
+                    self.find_games().await;
+                    if self.has_game(&new) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
                 self.new_games.notify_one();
             }
             {
