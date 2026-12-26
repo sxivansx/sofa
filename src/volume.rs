@@ -1,56 +1,29 @@
-//! The computer's own volume, on each system.
-
-#[derive(Clone, Copy, Debug)]
-pub enum Volume {
-    Up,
-    Down,
-    Mute,
-}
+//! Turning the computer itself up, for when what is playing is already at full.
 
 #[cfg(target_os = "macos")]
-pub fn change(v: Volume) {
-    let script = match v {
-        Volume::Up => "set volume output volume ((output volume of (get volume settings)) + 6)",
-        Volume::Down => "set volume output volume ((output volume of (get volume settings)) - 6)",
-        Volume::Mute => "set volume output muted (not (output muted of (get volume settings)))",
-    };
-    run("osascript", &["-e", script]);
+pub fn louder() {
+    run("osascript", &["-e", "set volume output volume ((output volume of (get volume settings)) + 6)"]);
 }
 
-#[cfg(target_os = "linux")]
-pub fn change(v: Volume) {
-    let (wp, pa, al): (&[&str], &[&str], &str) = match v {
-        Volume::Up => (
-            &["set-volume", "-l", "1", "@DEFAULT_AUDIO_SINK@", "5%+"],
-            &["set-sink-volume", "@DEFAULT_SINK@", "+5%"],
-            "5%+",
-        ),
-        Volume::Down => {
-            (&["set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"], &["set-sink-volume", "@DEFAULT_SINK@", "-5%"], "5%-")
-        }
-        Volume::Mute => {
-            (&["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"], &["set-sink-mute", "@DEFAULT_SINK@", "toggle"], "toggle")
-        }
-    };
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn louder() {
     // PipeWire, then PulseAudio, then plain ALSA.
-    let _ = run("wpctl", wp) || run("pactl", pa) || run("amixer", &["-q", "set", "Master", al]);
+    let _ = run("wpctl", &["set-volume", "-l", "1", "@DEFAULT_AUDIO_SINK@", "5%+"])
+        || run("pactl", &["set-sink-volume", "@DEFAULT_SINK@", "+5%"])
+        || run("amixer", &["-q", "set", "Master", "5%+"]);
 }
 
 #[cfg(windows)]
-pub fn change(v: Volume) {
+pub fn louder() {
     #[link(name = "user32")]
     unsafe extern "system" {
         fn keybd_event(vk: u8, scan: u8, flags: u32, extra: usize);
     }
-    let vk = match v {
-        Volume::Up => 0xAF,
-        Volume::Down => 0xAE,
-        Volume::Mute => 0xAD,
-    };
+    const VOLUME_UP: u8 = 0xAF;
     // SAFETY: a plain key press and release of a media key, with no pointers involved.
     unsafe {
-        keybd_event(vk, 0, 0, 0);
-        keybd_event(vk, 0, 2, 0);
+        keybd_event(VOLUME_UP, 0, 0, 0);
+        keybd_event(VOLUME_UP, 0, 2, 0);
     }
 }
 

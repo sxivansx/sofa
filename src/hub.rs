@@ -6,7 +6,7 @@ use crate::media::{self, Video};
 use crate::phone::{Offer, Phones};
 use crate::power::{self, Power};
 use crate::shows::Show;
-use crate::volume::{self, Volume};
+use crate::volume;
 use crate::weather::{self, Weather};
 use crate::youtube;
 use serde::{Deserialize, Serialize};
@@ -857,13 +857,21 @@ impl Hub {
             Msg::Scroll { .. } => {}
             Msg::Home => self.show(Screen::Home).await,
             Msg::Volume { v } => {
-                let v = match v.as_str() {
-                    "up" => Volume::Up,
-                    "down" => Volume::Down,
-                    _ => Volume::Mute,
+                let ((level, mute), full) = {
+                    let now = &mut self.state.lock().unwrap().volume;
+                    let full = v == "up" && *now == (100, false);
+                    *now = match v.as_str() {
+                        "up" => ((now.0 + 5).min(100), false),
+                        "down" => (now.0.saturating_sub(5), now.1),
+                        _ => (now.0, !now.1),
+                    };
+                    (*now, full)
                 };
-                if !self.quiet {
-                    let _ = tokio::task::spawn_blocking(move || volume::change(v)).await;
+                self.changed();
+                self.send(Cmd::Volume(level, mute)).await;
+                // What is playing can't go higher, so turn the computer up instead.
+                if full && !self.quiet {
+                    let _ = tokio::task::spawn_blocking(volume::louder).await;
                 }
             }
             Msg::OpenApp { id } => {

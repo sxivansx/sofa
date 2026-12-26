@@ -24,6 +24,7 @@ const NOTE: &str = "(text) => {
   setTimeout(() => d.remove(), 7000);
 }";
 const INJECT: &str = include_str!("inject.js");
+const SOUND: &str = include_str!("sound.js");
 
 #[derive(Debug)]
 pub enum Cmd {
@@ -40,6 +41,8 @@ pub enum Cmd {
     Tap(f64, f64),
     /// A picture of what is on the TV, as JPEG.
     Shot(tokio::sync::oneshot::Sender<Vec<u8>>),
+    /// How loud things play, out of 100, and whether they are muted.
+    Volume(u8, bool),
     /// Say something on top of an app.
     Note(String),
     Quit,
@@ -151,6 +154,9 @@ struct Browser {
     /// The app being shown, or `None` on Sofa's own screen.
     app: Option<App>,
     script: Option<String>,
+    /// The volume script, which every app gets.
+    sound_script: Option<String>,
+    sound: (u8, bool),
     pointer: (f64, f64),
 }
 
@@ -270,7 +276,17 @@ impl Browser {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         let (cdp, events) = Cdp::connect(&url.context("the browser took too long to start")?).await?;
-        let mut b = Self { cdp, child, pages: vec![], home, app: None, script: None, pointer: (960.0, 540.0) };
+        let mut b = Self {
+            cdp,
+            child,
+            pages: vec![],
+            home,
+            app: None,
+            script: None,
+            sound_script: None,
+            sound: hub.cast_volume(),
+            pointer: (960.0, 540.0),
+        };
         for _ in 0..50 {
             let t = b.cdp.call(None, "Target.getTargets", json!({})).await?;
             let page = t["targetInfos"].as_array().into_iter().flatten().find(|t| t["type"] == "page");
@@ -370,6 +386,10 @@ impl Browser {
             // The new page has drawn itself, so it may have its own background back.
             Some("Page.domContentEventFired") => {
                 let _ = self.page("Emulation.setDefaultBackgroundColorOverride", json!({})).await;
+                if self.app.is_some() {
+                    // A page that has just died never answers, and a busy one may take its time.
+                    let _ = tokio::time::timeout(Duration::from_millis(800), self.set_sound(false)).await;
+                }
             }
             Some("Target.targetDestroyed") => {
                 self.pages.retain(|p| info["targetId"] != p.target);
@@ -389,12 +409,22 @@ impl Browser {
     async fn go_home(&mut self) -> Result<()> {
         self.close_popups().await;
         self.set_agent(false).await?;
-        if let Some(id) = self.script.take() {
+        for id in [self.script.take(), self.sound_script.take()].into_iter().flatten() {
             self.page("Page.removeScriptToEvaluateOnNewDocument", json!({"identifier": id})).await?;
         }
         self.app = None;
         self.stay_dark().await;
         self.navigate(&self.home.clone()).await
+    }
+
+    /// Makes this page as loud as the TV is set to, and shows the bar if `seen`.
+    async fn set_sound(&self, seen: bool) -> Result<()> {
+        let (level, mute) = self.sound;
+        let call = match self.app {
+            Some(_) => format!("__sofaSound({level},{mute},{seen})"),
+            None => format!("__sofaSound.bar({level},{mute})"),
+        };
+        self.eval(&format!("{SOUND}\n{call}")).await.map(drop)
     }
 
     /// Between two pages a browser shows white, which no TV does.
@@ -442,6 +472,10 @@ impl Browser {
             let r = self.page("Page.addScriptToEvaluateOnNewDocument", json!({"source": INJECT})).await?;
             self.script = r["identifier"].as_str().map(Into::into);
         }
+        if self.sound_script.is_none() {
+            let r = self.page("Page.addScriptToEvaluateOnNewDocument", json!({"source": SOUND})).await?;
+            self.sound_script = r["identifier"].as_str().map(Into::into);
+        }
         let url = app.url.clone();
         self.app = Some(app);
         self.navigate(&url).await?;
@@ -466,6 +500,7 @@ impl Browser {
             }
             Cmd::Open(app) => {
                 let name = app.name.clone();
+                self.sound = hub.cast_volume();
                 if let Err(e) = self.open(app).await {
                     self.go_home().await?;
                     hub.left_app();
@@ -519,6 +554,10 @@ impl Browser {
                 use base64::Engine;
                 let data = base64::engine::general_purpose::STANDARD.decode(r["data"].as_str().unwrap_or_default())?;
                 let _ = to.send(data);
+            }
+            Cmd::Volume(level, mute) => {
+                self.sound = (level, mute);
+                self.set_sound(true).await?;
             }
             Cmd::Note(text) => {
                 if self.app.is_some() {

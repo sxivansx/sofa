@@ -13,7 +13,7 @@ function connect() {
   ws.onopen = () => { ws.send(token); document.body.classList.remove('offline'); };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
-    if (m.ev === 'state') { S = m; render(); }
+    if (m.ev === 'state') { S = m; render(); ytSound(); }
     if (m.ev === 'toast') toast(m.text);
     if (m.ev === 'player' && S) control(m);
     if (m.ev === 'say') { say(m.text); if (m.ring) ring(); }
@@ -342,7 +342,7 @@ function loadYouTube() {
       width: '100%', height: '100%', host: 'https://www.youtube.com',
       playerVars: { autoplay: 1, controls: 0, rel: 0, playsinline: 1, disablekb: 1, iv_load_policy: 3, origin: location.origin },
       events: {
-        onReady: () => { ytReady = true; syncQueue(); },
+        onReady: () => { ytReady = true; ytSound(); syncQueue(); },
         onStateChange: (e) => {
           if (e.data === YT.PlayerState.ENDED && ytItem) send({ t: 'ended', id: ytItem });
           if (e.data === YT.PlayerState.PLAYING) { showInfo(); setTimeout(() => $('#cover').classList.remove('on'), 1100); }
@@ -390,6 +390,8 @@ function queueKey(k) {
   if (k === 'ArrowDown' || k === 'ArrowUp') showInfo();
 }
 
+function ytSound() { if (!ytReady) return; yt.setVolume(S.volume[0]); S.volume[1] ? yt.mute() : yt.unMute(); }
+
 // ---------- videos on this computer ----------
 const player = $('#player');
 let playing = null, stillPhoto = false, slides = false, subsOn = localStorage.getItem('subs') !== 'off';
@@ -405,7 +407,7 @@ function toggleSubs() {
 const onScreen = () => (['video', 'phone', 'cast', 'live'].includes(S.screen.at) ? S.screen.id : null);
 function syncVideo() {
   const id = onScreen();
-  if (S.screen.at === 'cast') { player.volume = S.volume[0] / 100; player.muted = S.volume[1]; } else { player.volume = 1; player.muted = false; }
+  player.volume = S.volume[0] / 100; player.muted = S.volume[1];
   if (id === playing) return;
   if (playing) { reportVideo(); player.pause(); player.removeAttribute('src'); player.replaceChildren(); player.load(); $('#photo').removeAttribute('src'); }
   playing = id;
