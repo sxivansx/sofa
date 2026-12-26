@@ -1,5 +1,6 @@
 // Drives a real Sofa with a real browser, headless, away from your settings.
 //   bun scripts/e2e.ts            everything that works offline
+//   bun scripts/e2e.ts --games    the console look and two phones racing
 //   bun scripts/e2e.ts --more     casting, subtitles, seeing the TV on the phone and so on
 //   bun scripts/e2e.ts --online   only the YouTube parts
 // They are independent, so run them at the same time.
@@ -9,7 +10,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir, networkInterfaces } from "os";
 import { join } from "path";
 
-const online = process.argv.includes("--online"), more = process.argv.includes("--more");
+const online = process.argv.includes("--online"), more = process.argv.includes("--more"), games = process.argv.includes("--games");
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const home = mkdtempSync(join(tmpdir(), "sofa-e2e-"));
@@ -136,7 +137,27 @@ try {
   let me = phone(HOST);
   await check("phone connects as host", () => me.state?.role === "host");
   await check("the pairing panel goes away", () => run(tv, "!document.querySelector('#pair').classList.contains('on')"));
-  if (more) {
+  if (games) {
+  // Two phones race each other.
+  me.send({ t: "home" }); await until(async () => (await at()) === "home");
+  me.send({ t: "look", how: "console" }); await check("the console look opens on the games", () => run(tv, "document.body.dataset.look === 'console' && document.querySelector('#title').textContent === 'Hairpin' && document.querySelector('#go').textContent === 'Play'")); await shot(tv, "tv-console");
+  const mate = phone(GUEST); await until(() => mate.state);
+  mate.send({ t: "look", how: "tv" }); mate.send({ t: "open_game", id: "hairpin" }); await Bun.sleep(400);
+  await check("guests can't start a game or change the look", () => me.state.screen.at === "home" && me.state.look === "console");
+  me.send({ t: "look", how: "tv" }); await check("the TV look comes back", () => run(tv, "document.body.dataset.look === 'tv'"));
+  me.send({ t: "open_game", id: "nope" }); me.send({ t: "open_game", id: "hairpin" });
+  await check("a game starts", () => run(tv, "!!game && game.look().phase === 'lobby'"), 20000);
+  me.send({ t: "join", name: "Asha", key: "one" }); await until(() => me.state.players?.length === 1);
+  mate.send({ t: "join", name: "Ben", key: "two" });
+  await check("a friend takes the second seat", () => mate.state.game === "hairpin" && mate.state.players.map((p: any) => p.name).join() === "Asha,Ben");
+  for (const p of [me, mate]) p.send({ t: "pad", x: 0, y: 1 });
+  await check("holding the gas starts the race", () => run(tv, "game.look().phase === 'race' && game.look().racers.join() === '0,1'"), 25000);
+  await check("both cars drive off", () => run(tv, "game.look().cars[0].v > 5 && game.look().cars[1].v > 5"), 20000);
+  await run(tv, "game.skip(300, true)");
+  await check("three laps end in results", () => run(tv, "game.look().phase === 'results' && document.querySelectorAll('.hp-board li').length === 4 && document.querySelectorAll('.hp-board .you').length === 2"), 15000);
+  mate.ws.close(); await check("a phone that goes gives up its seat", () => me.state.players.length === 1);
+  me.send({ t: "home" }); await check("home ends the game", async () => (await at()) === "home" && (await run(tv, "game === null")) && !me.state.game);
+  } else if (more) {
   const web = `http://127.0.0.1:${port}`;
   const text = async (path: string, init?: any) => { const r = await fetch(web + path, init); return { status: r.status, body: await r.text(), head: r.headers }; };
 
@@ -292,16 +313,16 @@ try {
   const film = me.state.videos[0];
   await check("finds videos with tidy names", () => film.title === "Goa Trip 2024");
   await check("takes a still from each video", () => run(tv, "!!document.querySelector('.face.pic')"));
-  me.key("down"); me.key("down"); await check("the artwork follows the focus", async () => (await run(tv, "title.textContent")) === "Goa Trip 2024" && run(tv, "document.querySelector('#art .on').style.backgroundImage.includes('data:')"));
+  me.key("down"); me.key("down"); me.key("down"); await check("the artwork follows the focus", async () => (await run(tv, "title.textContent")) === "Goa Trip 2024" && run(tv, "document.querySelector('#art .on').style.backgroundImage.includes('data:')"));
   await Bun.sleep(600); await shot(tv, "tv-home-video");
-  me.key("up"); me.key("up"); await check("up goes back to the apps", async () => (await on()) === "YouTube");
+  for (let i = 0; i < 3; i++) me.key("up"); await check("up goes back to the apps", async () => (await on()) === "YouTube");
   me.send({ t: "play_video", id: film.id });
   await check("plays a local video", async () => (await at()) === "video" && (await run(tv, "player.currentTime")) > 0.3);
   me.key("right"); me.key("right"); await check("skips ahead", async () => (await run(tv, "player.currentTime")) > 19);
   me.key("play"); await check("pauses", () => run(tv, "player.paused"));
   await shot(tv, "tv-video");
   me.key("back"); await check("back leaves the video and remembers the spot", async () => (await at()) === "home" && me.state.videos[0].at > 19);
-  await check("a new row doesn't move the focus", async () => (await run(tv, "document.querySelectorAll('.row').length")) === 4 && (await on()) === "YouTube");
+  await check("a new row doesn't move the focus", async () => (await run(tv, "document.querySelectorAll('.row').length")) === 5 && (await on()) === "YouTube");
   await check("offers to carry on", () => run(tv, "document.querySelector('.row h3').textContent === 'Keep watching'"));
   me.send({ t: "play_video", id: film.id }); await check("resumes where it stopped", async () => (await run(tv, "player.currentTime")) > 19);
   me.send({ t: "home" });
@@ -322,7 +343,7 @@ try {
   await check("the phone page connects and hides its code", () => run(ph, "!app.hidden && location.hash === ''"));
   const fits = () => run(ph, "document.documentElement.scrollWidth <= innerWidth");
   await run(ph, "tab('remote')"); await check("remote fits the phone", fits); await shot(ph, "phone-remote");
-  const tap = async (sel: string) => { const [x, y] = await run(ph, `(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, ph); };
+  const tap = async (sel: string) => { const [x, y] = await run(ph, `(()=>{const b=document.querySelector(${JSON.stringify(sel)});b.scrollIntoView({block:"nearest"});const r=b.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, ph); };
   me.key("back"); await until(async () => (await on()).startsWith("Goa"));
   await tap("[data-k=down]"); await check("tapping the phone moves the TV once", async () => (await on()) === "YouTube"); if (failed) console.log("     focus:", await on(), await run(tv, "JSON.stringify([focus, pairing, ambient, S.screen])"), "phone:", await run(ph, "ws.readyState+' '+$('#toast').textContent"));
   for (const t of ["apps", "queue", "more"]) { await tap(`[data-tab=${t}]`); await Bun.sleep(150); await check(`${t} tab fits the phone`, fits); await shot(ph, "phone-" + t); }
