@@ -18,7 +18,7 @@ jobs:
       - run: cargo build --release --locked
       - uses: actions/upload-artifact@v4
         with:
-          name: adda-${{ matrix.os }}
+          name: sofa-${{ matrix.os }}
           path: |
-            target/release/adda
-            target/release/adda.exe
+            target/release/sofa
+            target/release/sofa.exe

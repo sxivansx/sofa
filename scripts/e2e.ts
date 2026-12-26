@@ -1,4 +1,4 @@
-// Drives a real Adda with a real browser, headless, away from your settings.
+// Drives a real Sofa with a real browser, headless, away from your settings.
 //   bun scripts/e2e.ts            everything that works offline
 //   bun scripts/e2e.ts --online   only the YouTube parts
 // The two are independent, so run them at the same time.
@@ -11,7 +11,7 @@ import { join } from "path";
 const online = process.argv.includes("--online");
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
-const home = mkdtempSync(join(tmpdir(), "adda-e2e-"));
+const home = mkdtempSync(join(tmpdir(), "sofa-e2e-"));
 const port = 4600 + Math.floor(Math.random() * 3000);
 const HOST = "a".repeat(32), GUEST = "b".repeat(32);
 mkdirSync(join(home, "films"));
@@ -52,11 +52,11 @@ name = "Dead site"
 url = "http://127.0.0.1:1/"
 `);
 
-const bin = process.env.ADDA ?? "target/debug/adda";
-const adda = Bun.spawn(process.env.WINDOW ? [bin] : [bin, "--headless"], { env: { ...process.env, ADDA_HOME: home }, stderr: "inherit", stdout: "ignore" });
+const bin = process.env.SOFA ?? "target/debug/sofa";
+const sofa = Bun.spawn(process.env.WINDOW ? [bin] : [bin, "--headless"], { env: { ...process.env, SOFA_HOME: home }, stderr: "inherit", stdout: "ignore" });
 let failed = 0, passed = 0;
-setTimeout(() => { console.log("FAIL took longer than 75 seconds"); adda.kill(); setTimeout(() => process.exit(1), 5000); }, 75000);
-const cleanup = async () => { adda.kill(); await Promise.race([adda.exited, Bun.sleep(6000)]); site.stop(true); rmSync(home, { recursive: true, force: true }); };
+setTimeout(() => { console.log("FAIL took longer than 75 seconds"); sofa.kill(); setTimeout(() => process.exit(1), 5000); }, 75000);
+const cleanup = async () => { sofa.kill(); await Promise.race([sofa.exited, Bun.sleep(6000)]); site.stop(true); rmSync(home, { recursive: true, force: true }); };
 
 // Chrome sometimes never answers a question about a page it is replacing.
 const soon = <T>(p: T | Promise<T>) => Promise.race([p, Bun.sleep(1500).then(() => { throw new Error("no answer"); })]) as Promise<T>;
