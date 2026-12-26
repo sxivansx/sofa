@@ -46,7 +46,7 @@
       <button id="see">See the TV</button>
       <button id="type">Type</button>
     </div>
-    <div class="keys two" id="video-keys" hidden><button id="subs">Subtitles</button><button id="next-video">Next episode</button></div>
+    <div class="keys" id="video-keys" hidden><button id="subs">Subtitles</button><button id="speed">Speed</button><button id="next-video">Next</button></div>
     <form id="typing" hidden><input id="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Goes straight to the TV" aria-label="Type on the TV"><button>Enter</button></form>
   </section>
 
@@ -101,6 +101,8 @@
     <h2>Home screen apps</h2>
     <ul id="edit-apps"></ul>
     <form id="add-app"><input name="name" maxlength="24" placeholder="Name" aria-label="App name"><input name="url" inputmode="url" autocapitalize="off" placeholder="Web address" aria-label="App address"><button>Add app</button></form>
+    <p class="hint">Or add one of these</p>
+    <div class="keys" id="ideas"></div>
     <h2>Guests</h2>
     <p class="hint">Guests can only add to the queue. A new code signs out everyone who has the old one.</p>
     <button class="wide" id="new-code">Make a new guest code</button>

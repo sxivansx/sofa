@@ -128,6 +128,10 @@ function drawSpot() {
 }
 setInterval(drawSpot, 1000);
 $('#subs').onclick = () => send({ t: 'subtitles' });
+const SPEEDS = [1, 1.25, 1.5, 2, 0.75];
+let speed = 0;
+$('#speed').onclick = () => { speed = (speed + 1) % SPEEDS.length; send({ t: 'speed', x: SPEEDS[speed] }); };
+const IDEAS = [['SonyLIV', 'https://www.sonyliv.com'], ['ZEE5', 'https://www.zee5.com'], ['Crunchyroll', 'https://www.crunchyroll.com'], ['Apple TV', 'https://tv.apple.com'], ['Plex', 'https://app.plex.tv'], ['MUBI', 'https://mubi.com'], ['YT Music', 'https://music.youtube.com'], ['JioSaavn', 'https://www.jiosaavn.com'], ['TED', 'https://www.ted.com']];
 $('#next-video').onclick = () => send({ t: 'next_video' });
 $$('#power button').forEach((b) => (b.onclick = () => {
   if (confirm(`${b.textContent} the TV computer?${b.dataset.p === 'restart' ? '' : " You can't turn it on again from the phone."}`) && send({ t: 'power', what: b.dataset.p })) toast('Done');
@@ -301,13 +305,16 @@ function render() {
       return li;
     }));
   }
+  if (changed('screen', S.screen)) speed = 0;
+  if (changed('ideas', S.apps)) $('#ideas').replaceChildren(...IDEAS.filter(([n]) => !S.apps.some((a) => a.name === n)).map(([name, url]) => btn(name, `Add ${name}`, () => send({ t: 'add_app', name, url }))));
   if (changed('phone', [S.phone, S.screen.id])) {
     const on = S.phone.length > 0;
     $('#phone-files').replaceChildren(...S.phone.map((f) => {
       const li = el('li'), b = btn('', '', () => send({ t: 'show_phone', id: f.id })), d = el('div');
+      const keep = btn('Keep', `Keep ${f.name} on the TV computer`, () => { if (send({ t: 'keep_phone', id: f.id })) toast('Copying it to the TV computer'); });
       b.className = 'row'; d.append(el('b', '', f.name));
       if (f.id === S.screen.id) d.append(el('small', '', 'On the TV now'));
-      b.append(d); li.append(b); return li;
+      b.append(d); li.append(b, keep); return li;
     }));
     $('#stop-phone').hidden = !on; $('#files-hint').hidden = !on;
     $('#files-hint').textContent = 'Keep this page open until a video has had time to copy. Long ones take a few minutes.';

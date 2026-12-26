@@ -164,6 +164,13 @@ pub enum Msg {
         by: i32,
     },
     StopPhone,
+    /// Save a phone's file on this computer.
+    KeepPhone {
+        id: String,
+    },
+    Speed {
+        x: f64,
+    },
     /// Jump to this many seconds in whatever is playing.
     Seek {
         at: f64,
@@ -886,6 +893,29 @@ impl Hub {
             }
             Msg::Seek { at } if at.is_finite() => self.player("seek", at.max(0.0)),
             Msg::Seek { .. } => {}
+            Msg::Speed { x } if (0.25..=3.0).contains(&x) => self.player("speed", x),
+            Msg::Speed { .. } => {}
+            Msg::KeepPhone { id } => {
+                let f = self.phones.get(&id).ok_or("Choose that file again")?;
+                let cfg = self.config();
+                let dir = if f.kind == "photo" { cfg.photo_dir } else { cfg.media_dirs.first().cloned() };
+                let dir = match dir {
+                    Some(d) => d,
+                    None => dirs::picture_dir().ok_or("There is no folder to save it in")?.join("Sofa"),
+                };
+                // It can take minutes, and this phone's other messages shouldn't wait.
+                let hub = self.clone();
+                tokio::spawn(async move {
+                    match hub.phones.keep(&id, &dir).await {
+                        Ok(to) => {
+                            let name = to.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                            hub.toast(&format!("Saved {name}"));
+                            hub.rescan().await;
+                        }
+                        Err(e) => hub.toast(&e),
+                    }
+                });
+            }
             Msg::StopPhone => {
                 self.phones.clear();
                 self.show(Screen::Home).await;

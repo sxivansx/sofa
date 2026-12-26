@@ -338,6 +338,7 @@ player.onseeked = () => reportVideo();
 function control(m) {
   if (S.screen.at === 'queue') { if (ytReady && ytItem && m.do === 'seek') { yt.seekTo(m.at, true); setTimeout(reportYt, 300); } return; }
   if (!playing || stillPhoto) return;
+  if (m.do === 'speed') { player.playbackRate = m.at; return toast(m.at === 1 ? 'Normal speed' : `${m.at} times speed`); }
   if (m.do === 'subs') return toggleSubs();
   if (m.do === 'play') player.play().catch(() => {});
   if (m.do === 'pause') player.pause();

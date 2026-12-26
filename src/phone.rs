@@ -209,6 +209,40 @@ impl Phones {
         }
     }
 
+    /// Save the whole file in `dir`, without ever replacing one that is there.
+    pub async fn keep(&self, id: &str, dir: &Path) -> Result<PathBuf, String> {
+        let f = self.get(id).ok_or("Choose that file again")?;
+        for n in 0..f.size.div_ceil(PIECE) {
+            self.ensure(&f, n).await.map_err(|_| "The phone left before the file was copied")?;
+        }
+        // The name comes from the phone, so keep only what is safe in a file name.
+        let clean: String =
+            f.name.chars().map(|c| if c.is_alphanumeric() || " ._-()".contains(c) { c } else { '_' }).collect();
+        let clean = clean.trim_matches(['.', ' ']);
+        let (stem, ext) = clean.rsplit_once('.').unwrap_or((clean, "bin"));
+        let stem = if stem.is_empty() { "From phone" } else { stem };
+        let fail = |_| "The TV computer can't save that file".to_string();
+        tokio::fs::create_dir_all(dir).await.map_err(fail)?;
+        for n in 1..1000 {
+            let name = if n == 1 { format!("{stem}.{ext}") } else { format!("{stem} {n}.{ext}") };
+            let to = dir.join(name);
+            match tokio::fs::OpenOptions::new().write(true).create_new(true).open(&to).await {
+                Ok(mut out) => {
+                    let mut from = tokio::fs::File::open(&f.path).await.map_err(fail)?;
+                    if let Err(e) = tokio::io::copy(&mut from, &mut out).await {
+                        let _ = tokio::fs::remove_file(&to).await;
+                        return Err(fail(e));
+                    }
+                    out.flush().await.map_err(fail)?;
+                    return Ok(to);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(fail(e)),
+            }
+        }
+        Err("There are too many files with that name".into())
+    }
+
     /// Copy the rest of the file over while it plays.
     pub fn fetch_ahead(self: &Arc<Self>, f: &Arc<File>) {
         let (phones, file): (Weak<Self>, Weak<File>) = (Arc::downgrade(self), Arc::downgrade(f));
@@ -335,6 +369,11 @@ mod tests {
         assert!(!p.offer(2, tx, offer()).unwrap(), "recognised as the same files");
         assert!(whole.await.unwrap() == **data);
         assert_eq!(*asked.lock().unwrap(), [2], "only the missing piece is sent");
+
+        let kept = p.keep(&"a".repeat(32), &dir.join("kept")).await.unwrap();
+        let again = p.keep(&"a".repeat(32), &dir.join("kept")).await.unwrap();
+        assert!(kept.ends_with("trip.mp4") && again.ends_with("trip 2.mp4"));
+        assert!(std::fs::read(&kept).unwrap() == **data);
 
         assert!(!p.deliver("nope", Bytes::new()));
         let path = f.path.clone();
