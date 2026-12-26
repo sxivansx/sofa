@@ -5,6 +5,7 @@
 <title>Sofa</title>
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/tv.css">
+<link rel="stylesheet" href="/games/hairpin.css">
 </head>
 <body data-screen="home">
 <main id="home">
@@ -14,7 +15,7 @@
     <nav id="top"></nav>
     <p id="greeting"></p><p id="sky"></p><time class="clock"></time>
   </header>
-  <div id="hero"><p id="kind"></p><h1 id="title"></h1></div>
+  <div id="hero"><p id="kind"></p><h1 id="title"></h1><span id="go"></span></div>
   <div id="rows"></div>
   <aside id="pair">
     <div class="qr" id="host-qr"></div>
@@ -60,6 +61,8 @@
   </section>
 </main>
 
+<main id="game"></main>
+
 <main id="ambient">
   <img alt=""><img alt="">
   <div id="ambient-clock"><time class="clock"></time><p id="date"></p><p id="ambient-sky"></p></div>
@@ -71,6 +74,7 @@
 <div id="offline">Reconnecting to Sofa</div>
 <script src="/icons.js"></script>
 <script src="/brands.js"></script>
+<script src="/games.js"></script>
 <script src="/tv.js"></script>
 </body>
 </html>

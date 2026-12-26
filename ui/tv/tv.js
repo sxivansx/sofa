@@ -16,6 +16,7 @@ function connect() {
     if (m.ev === 'state') { S = m; render(); ytSound(); }
     if (m.ev === 'toast') toast(m.text);
     if (m.ev === 'player' && S) control(m);
+    if (m.ev === 'pad' && game) game.pad(m);
     if (m.ev === 'say') { say(m.text); if (m.ring) ring(); }
   };
   ws.onclose = () => { document.body.classList.add('offline'); setTimeout(connect, 1500); };
@@ -125,6 +126,9 @@ function rows() {
     { name: 'Phone', color: '#26292e', icon: icon('smartphone'), pair: true }] });
   if (channels.length) out.push({ key: 'live', title: 'Live TV', items: channels.slice(0, 100).map((c) => ({ name: c.name, color: '#26303a', logo: c.logo, kind: c.group, go: { t: 'play_channel', id: c.id } })) });
   if (S.videos.length) out.push({ key: 'videos', title: 'On this computer', items: S.videos.map(videoTile) });
+  const games = { key: 'games', title: 'Games', items: GAMES.map((g) => ({ name: g.name, game: g.id, kind: g.kind, go: { t: 'open_game', id: g.id } })) };
+  // A console opens on its games.
+  if (S.look === 'console') out.unshift(games); else out.splice(out.findIndex((r) => r.key === 'queue') + 1, 0, games);
   return out;
 }
 // An app borrows the picture of the biggest new show it has.
@@ -146,11 +150,12 @@ function showArt(i) {
     $('#hero').classList.add('change');
     $('#kind').textContent = i.kind || '';
     $('#title').textContent = i.name || i.sub;
+    $('#go').textContent = i.pair ? 'Connect' : i.app || i.show || !i.go || i.go.t === 'play_queue' ? 'Open' : 'Play';
     void $('#hero').offsetWidth;
     $('#hero').classList.remove('change');
   }
   const still = i.film && stills[i.film];
-  const pic = i.show || i.art ? showArt.url(i.show || i.art) : i.thumb ? `https://i.ytimg.com/vi/${i.thumb}/hqdefault.jpg` : still || '/img/earth.jpg';
+  const pic = i.game ? `/games/${i.game}.jpg` : i.show || i.art ? showArt.url(i.show || i.art) : i.thumb ? `https://i.ytimg.com/vi/${i.thumb}/hqdefault.jpg` : still || '/img/earth.jpg';
   if (pic === artKey) return;
   artKey = pic;
   clearTimeout(artTimer);
@@ -222,9 +227,11 @@ function drawHome() {
       const row = el('section', 'row'), strip = el('div', 'strip');
       row.append(el('h3', '', r.title), strip);
       r.items.forEach((i, n) => {
-        const t = el('div', i.show || i.film || i.thumb ? 'tile wide' : 'tile'), f = el('div', 'face');
+        const t = el('div', i.show || i.film || i.thumb || i.game ? 'tile wide' : 'tile'), f = el('div', 'face');
         if (i.app) paintBrand(f, i.app);
         if (i.show) { f.dataset.show = i.show; f.classList.add('pic'); paintShow(f); }
+        if (i.game) { f.classList.add('pic'); f.style.backgroundImage = `url(/games/${i.game}.jpg)`; }
+        t.dataset.name = i.name || i.sub;
         if (i.color) f.style.backgroundColor = i.color;
         if (i.thumb) f.style.backgroundImage = `url(https://i.ytimg.com/vi/${i.thumb}/mqdefault.jpg)`;
         if (i.icon) f.innerHTML = i.icon;
@@ -256,10 +263,9 @@ function place() {
   });
   const row = document.querySelectorAll('.row')[focus.row];
   const strip = row.querySelector('.strip');
-  const max = Math.max(0, strip.scrollWidth - innerWidth);
   // The tile in focus stays put at the left and the row moves under it.
-  const tile = strip.children[c];
-  strip.style.transform = `translateX(${-Math.min(max, tile.offsetLeft - 4.8 * rem)}px)`;
+  if (S.look === 'console') strip.style.transform = `translateX(${-c * 9.4 * rem}px)`;
+  else strip.style.transform = `translateX(${-Math.min(Math.max(0, strip.scrollWidth - innerWidth), strip.children[c].offsetLeft - 4.8 * rem)}px)`;
   const track = $('#track');
   const down = row.offsetTop;
   track.style.transform = `translateY(${-down}px)`;
@@ -268,7 +274,7 @@ function place() {
   $('#pair').classList.toggle('on', pairing || !S.paired);
 }
 // The bar along the top jumps to a row.
-const tabs = () => [
+const tabs = () => S.look === 'console' ? [...grid.map((r, row) => ({ name: r.title, row })), { name: 'Phone', icon: 'settings_remote', pair: true }] : [
   { name: 'Home', row: 0 },
   ...grid.flatMap((r, row) => ({ shows: 'New', live: 'Live', videos: 'Library' }[r.key] ? [{ name: { shows: 'New', live: 'Live', videos: 'Library' }[r.key], row }] : [])),
   { name: 'Phone', icon: 'settings_remote', pair: true },
@@ -290,13 +296,15 @@ function homeKey(k) {
     const t = tabs();
     if (k === 'ArrowRight') focus.top = Math.min(focus.top + 1, t.length - 1);
     if (k === 'ArrowLeft') focus.top = Math.max(focus.top - 1, 0);
+    // The shelf changes along with the name above it.
+    if (S.look === 'console' && t[focus.top].row != null) focus.row = t[focus.top].row;
     if (k === 'ArrowDown' || k === 'Escape') focus.top = -1;
-    if (k === 'Enter') { const x = t[focus.top]; if (x.pair) pairing = true; else { focus.row = x.row; focus.cols[grid[x.row].key] = 0; } focus.top = -1; }
+    if (k === 'Enter') { const x = t[focus.top]; if (x.pair) pairing = true; else if (S.look !== 'console') { focus.row = x.row; focus.cols[grid[x.row].key] = 0; } focus.top = -1; }
   } else {
     if (k === 'ArrowRight') focus.cols[r.key] = Math.min(c + 1, r.items.length - 1);
     if (k === 'ArrowLeft') focus.cols[r.key] = Math.max(c - 1, 0);
     if (k === 'ArrowDown') focus.row = Math.min(focus.row + 1, grid.length - 1);
-    if (k === 'ArrowUp') { if (focus.row) focus.row -= 1; else focus.top = 0; }
+    if (k === 'ArrowUp') { if (S.look === 'console') focus.top = focus.row; else if (focus.row) focus.row -= 1; else focus.top = 0; }
     if (k === 'Escape') { focus.row = 0; focus.cols = {}; }
     if (k === 'Enter') {
       const i = r.items[c], t = document.querySelector('.tile.on');
@@ -485,6 +493,27 @@ setInterval(() => {
   if (ytReady && ytItem && yt.getDuration()) $('#queue .bar i').style.width = (yt.getCurrentTime() / yt.getDuration()) * 100 + '%';
 }, 1000);
 
+// ---------- games ----------
+let game = null, gameOn = null, seated = '';
+async function syncGame() {
+  const id = S.screen.at === 'game' ? S.screen.id : null;
+  if (id !== gameOn) {
+    gameOn = id; seated = '';
+    if (game) { game.stop(); game = null; }
+    if (!id) return;
+    try {
+      const { default: start } = await import(`/games/${id}.js`);
+      if (gameOn !== id || game) return;
+      game = start($('#game'), { players: S.players, qr: S.guest_qr, volume: S.volume, feel: (p, m) => send({ t: 'feel', p, ...m }), exit: () => send({ t: 'home' }) });
+      seated = JSON.stringify(S.players);
+    } catch (e) { console.error(e); toast("That game didn't start"); send({ t: 'home' }); }
+    return;
+  }
+  if (!game) return;
+  game.volume(S.volume);
+  if (seated !== JSON.stringify(S.players)) { seated = JSON.stringify(S.players); game.players(S.players); }
+}
+
 // ---------- clock and photos ----------
 let photo = -1, face = 0;
 function nextPhoto() {
@@ -557,6 +586,7 @@ function render() {
   const at = S.screen.at;
   if (at !== lastScreen) { lastScreen = at; ambient = false; lastKey = Date.now(); }
   document.body.dataset.screen = ambient ? 'ambient' : at;
+  if (document.body.dataset.look !== S.look) { document.body.dataset.look = S.look; focus = { row: 0, cols: {}, top: -1 }; grid = []; drawn = ''; }
   if (S.code) $('#code p').textContent = S.code;
   $('#code').classList.toggle('on', !!S.code);
   if (S.host_qr && $('#host-qr').dataset.for !== S.address) {
@@ -567,8 +597,9 @@ function render() {
   if (render.guest !== S.guest_qr) {
     render.guest = S.guest_qr;
     document.querySelectorAll('.guest-qr').forEach((q) => (q.innerHTML = S.guest_qr));
+    if (game) game.code(S.guest_qr);
   }
-  loadChannels(); loadShows(); drawHome(); syncQueue(); syncVideo(); tick(); takeStills();
+  loadChannels(); loadShows(); drawHome(); syncQueue(); syncVideo(); syncGame(); tick(); takeStills();
 }
 addEventListener('keydown', (e) => {
   if (!S || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -579,6 +610,7 @@ addEventListener('keydown', (e) => {
   if (at === 'home') homeKey(e.key);
   else if (at === 'queue') queueKey(e.key);
   else if (at === 'video' || at === 'phone' || at === 'cast' || at === 'live') videoKey(e.key);
+  else if (at === 'game' && game) game.key(e.key);
   else if (at === 'sleep') send({ t: 'home' });
 });
 addEventListener('resize', () => S && place());
