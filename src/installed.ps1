@@ -46,6 +46,12 @@ foreach ($desk in [Environment]::GetFolderPath('Desktop'), [Environment]::GetFol
   }
 }
 foreach ($a in $menu) { $programs += @{ name = $a.Name; open = "shell:AppsFolder\$($a.AppID)" } }
+# Windows can be slow to add a new program to the list above, but its shortcut is there at once.
+foreach ($start in [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('CommonPrograms')) {
+  foreach ($f in Get-ChildItem -LiteralPath $start -Filter *.lnk -File -Recurse | Where-Object BaseName -notmatch 'uninstall|readme|manual|website') {
+    $programs += @{ name = $f.BaseName; open = $f.FullName }
+  }
+}
 
 @{
   steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam').SteamPath
