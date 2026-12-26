@@ -863,6 +863,7 @@ impl Hub {
         };
         let screen = Screen::Program { id: game.id.clone(), name: game.name.clone() };
         self.show(screen.clone()).await;
+        self.send(Cmd::Behind).await;
         let hub = self.clone();
         tokio::spawn(async move {
             let still = || {

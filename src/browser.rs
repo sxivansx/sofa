@@ -37,6 +37,8 @@ pub enum Cmd {
     Open(App),
     /// Get out of the way of a game.
     Aside,
+    /// Something else is about to open in front of Sofa.
+    Behind,
     Key(Key),
     Text(String),
     Backspace,
@@ -194,6 +196,8 @@ struct Browser {
     pointer: (f64, f64),
     /// The window is put away while a game is on.
     aside: bool,
+    /// It may already have something in front of it, before being put away.
+    behind: bool,
 }
 
 /// Keep a browser open until the user closes it. Crashes are restarted.
@@ -340,6 +344,7 @@ impl Browser {
             sound: hub.cast_volume(),
             pointer: (960.0, 540.0),
             aside: false,
+            behind: false,
         };
         for _ in 0..50 {
             let t = b.cdp.call(None, "Target.getTargets", json!({})).await?;
@@ -568,7 +573,7 @@ impl Browser {
     }
 
     async fn come_back(&mut self) {
-        self.aside = false;
+        (self.aside, self.behind) = (false, false);
         let _ = self.window("normal").await;
         let _ = self.window("fullscreen").await;
         let _ = self.page("Page.bringToFront", json!({})).await;
@@ -578,6 +583,9 @@ impl Browser {
     }
 
     async fn handle(&mut self, cmd: Cmd, hub: &Hub) -> Result<()> {
+        if self.behind && !self.aside && matches!(cmd, Cmd::Home | Cmd::Open(_)) {
+            self.come_back().await;
+        }
         if self.aside {
             match cmd {
                 Cmd::Home | Cmd::Open(_) => self.come_back().await,
@@ -588,6 +596,7 @@ impl Browser {
         }
         match cmd {
             Cmd::Quit => {}
+            Cmd::Behind => self.behind = true,
             Cmd::Aside => {
                 self.aside = true;
                 // A full-screen window has to become an ordinary one first.

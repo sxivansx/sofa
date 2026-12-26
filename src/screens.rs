@@ -171,6 +171,8 @@ pub fn to_front(process: u32) {
         fn GetWindowThreadProcessId(window: *mut u8, process: *mut u32) -> u32;
         fn IsWindowVisible(window: *mut u8) -> i32;
         fn SetForegroundWindow(window: *mut u8) -> i32;
+        fn GetForegroundWindow() -> *mut u8;
+        fn ShowWindowAsync(window: *mut u8, how: i32) -> i32;
         fn keybd_event(vk: u8, scan: u8, flags: u32, extra: usize);
     }
     let class: Vec<u16> = "Chrome_WidgetWin_1".encode_utf16().chain([0]).collect();
@@ -190,9 +192,21 @@ pub fn to_front(process: u32) {
             }
         }
         const NOTHING: u8 = 0xE8;
-        keybd_event(NOTHING, 0, 0, 0);
-        keybd_event(NOTHING, 0, 2, 0);
-        SetForegroundWindow(window);
+        for _ in 0..3 {
+            keybd_event(NOTHING, 0, 0, 0);
+            keybd_event(NOTHING, 0, 2, 0);
+            SetForegroundWindow(window);
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            let front = GetForegroundWindow();
+            if front == window {
+                break;
+            }
+            // Some windows, such as Settings, don't give way until they are put away.
+            const MINIMIZE: i32 = 6;
+            if !front.is_null() {
+                ShowWindowAsync(front, MINIMIZE);
+            }
+        }
     }
 }
 
