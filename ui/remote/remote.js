@@ -26,7 +26,7 @@ const send = (m) => {
 function connect() {
   token = codes[0];
   if (!token && inApp) { location.href = 'sofa-app://pair'; return; }
-  if (!token) return gate('Scan the code on the TV to connect this phone.');
+  if (!token) return gate('Scan the code on the TV, or get a short one to type.', true);
   let denied = false, greeted = false;
   ws = new WebSocket(`ws://${location.host}/ws`);
   ws.onopen = () => ws.send(token);
@@ -36,7 +36,7 @@ function connect() {
       denied = true;
       for (const k of ['host', 'guest']) if (store.get(k) === token) store.set(k, '');
       codes = codes.filter((c) => c !== token);
-      if (codes.length) connect(); else if (inApp) location.href = 'sofa-app://pair'; else gate('That code has expired. Scan the one on the TV now.');
+      if (codes.length) connect(); else if (inApp) location.href = 'sofa-app://pair'; else gate('That code has expired. Scan the one on the TV, or get a short one to type.', true);
     }
     if (m.ev === 'error') toast(m.text);
     if (m.ev === 'read') sendPiece(m);
@@ -56,7 +56,30 @@ document.addEventListener('visibilitychange', () => {
   clearTimeout(retry); wait = 500; connect();
 });
 addEventListener('hashchange', () => location.hash && location.reload());
-function gate(text) { $('#gate-text').textContent = text; $('#gate').hidden = false; $('#app').hidden = true; }
+function gate(text, pair = false) {
+  $('#gate-text').textContent = text; $('#gate').hidden = false; $('#app').hidden = true;
+  $('#get-code').hidden = !pair; $('#digits').hidden = true;
+}
+// Four digits from the TV, for a phone that can't scan or has lost its code.
+const pairing = (body) => fetch('/pair', { method: 'POST', headers: { 'x-sofa': 'app' }, body });
+async function askForCode(again) {
+  try {
+    const r = await pairing('');
+    if (!r.ok) return gate('Too many tries. Wait a minute.', true);
+    gate(again ? "That wasn't it. Type the code on the TV." : 'Type the code on the TV.');
+    $('#digits').value = ''; $('#digits').hidden = false; $('#digits').focus();
+  } catch { gate("Can't reach the TV. Check that it's on and this phone is on the same Wi-Fi.", true); }
+}
+$('#get-code').onclick = () => askForCode(false);
+$('#digits').oninput = async () => {
+  const typed = $('#digits').value.trim();
+  if (typed.length !== 4) return;
+  try {
+    const r = await pairing(typed), code = r.ok ? await r.text() : '';
+    if (!isCode(code)) return askForCode(true);
+    codes = [code]; wait = 500; gate('Connecting to the TV'); connect();
+  } catch { askForCode(true); }
+};
 
 let toastTimer;
 function toast(t) {

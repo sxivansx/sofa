@@ -34,6 +34,7 @@ files! {
     "/" => "remote/index.html", "text/html; charset=utf-8";
     "/remote.css" => "remote/remote.css", "text/css; charset=utf-8";
     "/remote.js" => "remote/remote.js", "text/javascript; charset=utf-8";
+    "/icon.png" => "remote/icon.png", "image/png";
     "/manifest.json" => "remote/manifest.json", "application/manifest+json";
     "/icon.svg" => "remote/icon.svg", "image/svg+xml";
     "/tv" => "tv/index.html", "text/html; charset=utf-8";

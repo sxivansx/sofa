@@ -10,10 +10,11 @@
 <title>Sofa</title>
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon.png">
 <link rel="stylesheet" href="/remote.css">
 </head>
 <body>
-<div id="gate"><h1>Sofa</h1><p id="gate-text">Connecting to the TV</p></div>
+<div id="gate"><h1>Sofa</h1><p id="gate-text">Connecting to the TV</p><button id="get-code" class="wide" hidden>Get a code</button><input id="digits" inputmode="numeric" autocomplete="one-time-code" maxlength="4" aria-label="Code on the TV" hidden></div>
 
 <div id="app" hidden>
   <header>
