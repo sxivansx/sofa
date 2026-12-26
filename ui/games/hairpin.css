@@ -1,0 +1,48 @@
+#game { background: #0e0f11; }
+#game canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hp { position: absolute; inset: 0; }
+.hp section, .hp-board, .hp-map, .hp-split { display: none; }
+.hp-sorry { position: absolute; inset: auto 0 45%; text-align: center; font-size: 2rem; }
+
+/* Waiting for people */
+[data-phase=lobby] .hp-lobby { display: flex; }
+.hp-lobby { position: absolute; inset: auto 0 0; padding: 14rem var(--edge) 4rem; align-items: flex-end; justify-content: space-between; background: linear-gradient(to top, #0b0c0ef2, #0b0c0ea6 45%, transparent); }
+.hp-lobby h1 { font-size: 7rem; font-weight: 700; letter-spacing: -.04em; line-height: 1; margin-bottom: 2.4rem; }
+.hp-lobby .qr { width: 13rem; height: 13rem; }
+.hp-seats { display: flex; gap: 1.2rem; }
+.hp-seats div { display: grid; grid-template-columns: auto 1fr; column-gap: 1.2rem; align-items: center; min-width: 19rem; padding: 1.2rem 1.6rem; border-radius: .8rem; background: #1c1e22; color: var(--muted); }
+.hp-seats i, .hp-board i { grid-row: span 2; width: 1.1rem; height: 2.8rem; border-radius: .25rem; background: var(--car); opacity: .35; }
+.hp-seats b { font-weight: 500; font-size: 1.5rem; }
+.hp-seats .in { color: var(--body); } .hp-seats .in i { opacity: 1; } .hp-seats .in b { color: var(--ink); }
+.hp-seats .go { background: #f2f3f5; color: #3b3e44; } .hp-seats .go b { color: #17181a; }
+
+/* Racing */
+[data-phase=count] .hp-hud, [data-phase=race] .hp-hud { display: block; }
+.hp-hud { position: absolute; inset: 0; text-shadow: 0 .15rem .6rem #0009; }
+.two .hp-hud { right: 50%; } .two .hp-hud + .hp-hud { left: 50%; right: 0; }
+.two .hp-hud + .hp-hud span { left: auto; right: 2.8rem; }
+.hp-hud[hidden] { display: none !important; }
+.hp-hud b { position: absolute; left: 2.6rem; bottom: 1.6rem; font-size: 6rem; line-height: 1.1; font-weight: 700; letter-spacing: -.04em; }
+.hp-hud span { position: absolute; left: 2.8rem; top: 2rem; font-size: 1.9rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.hp-hud i { position: absolute; right: 2.6rem; bottom: 1.6rem; font: 700 5rem/1.1 "Google Sans", sans-serif; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.hp-hud i::after { content: " km/h"; font-size: 1.4rem; font-weight: 500; letter-spacing: 0; }
+.hp-hud em { position: absolute; top: 20%; left: 0; right: 0; text-align: center; font: 700 3.6rem "Google Sans", sans-serif; font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .25s; }
+.hp-hud em.on { opacity: 1; }
+.two .hp-split { display: block; position: absolute; left: calc(50% - .15rem); width: .3rem; top: 0; bottom: 0; background: #0e0f11; }
+[data-phase=count] .hp-map, [data-phase=race] .hp-map { display: block; }
+.hp-map { position: absolute; top: 1.6rem; right: 2.2rem; width: 13rem; overflow: visible; filter: drop-shadow(0 .1rem .3rem #0008); }
+.two .hp-map { right: calc(50% - 5.5rem); width: 11rem; }
+.hp-map path { fill: none; stroke: #fff; stroke-width: 7; stroke-linejoin: round; }
+.hp-map circle { stroke: #17181a; stroke-width: 2.5; }
+.hp-lights::before { position: absolute; inset: 0; display: grid; place-items: center; font-size: 17rem; font-weight: 700; letter-spacing: -.05em; text-shadow: 0 .3rem 1.4rem #0008; animation: hp-land .3s cubic-bezier(.2, 1.3, .4, 1); }
+.hp-lights[data-n="3"]::before { content: "3"; } .hp-lights[data-n="2"]::before { content: "2"; animation-name: hp-land2; } .hp-lights[data-n="1"]::before { content: "1"; } .hp-lights[data-n=go]::before { content: "Go"; animation-name: hp-land2; }
+@keyframes hp-land { from { transform: scale(1.5); opacity: 0; } } @keyframes hp-land2 { from { transform: scale(1.5); opacity: 0; } }
+
+/* Finished */
+[data-phase=results] .hp-board { display: grid; } [data-phase=results] .hp-split { display: none; }
+[data-phase=results] canvas { filter: brightness(.5); }
+.hp-board { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); gap: .7rem; width: 44rem; padding: 0; list-style: none; counter-reset: place; }
+.hp-board li { counter-increment: place; display: flex; align-items: center; gap: 1.5rem; padding: 1rem 1.8rem; border-radius: .7rem; background: #1c1e22; font-size: 1.8rem; }
+.hp-board li::before { content: counter(place); width: 1.6rem; color: var(--muted); font-weight: 700; }
+.hp-board .you { background: #f2f3f5; color: #17181a; } .hp-board i { opacity: 1; height: 2.4rem; }
+.hp-board b { flex: 1; font-weight: 500; } .hp-board span { font-variant-numeric: tabular-nums; }
