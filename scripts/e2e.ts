@@ -221,7 +221,7 @@ try {
   await call("Page.enable", {}, tv);
   await call("Page.addScriptToEvaluateOnNewDocument", { source: "Navigator.prototype.getGamepads = () => [{ buttons: [...Array(17)].map((_, i) => ({ pressed: i === window.press })), axes: [0, 0] }]" }, tv);
   me.send({ t: "open_link", url: base + "/film/3" }); await until(async () => (await url()) === base + "/film/3" && (await run(tv, "document.readyState")) === "complete");
-  me.send({ t: "open_link", url: base + "/" }); await until(async () => (await url()) === base + "/" && (await run(tv, "document.readyState")) === "complete"); await Bun.sleep(300);
+  me.send({ t: "open_link", url: base + "/" }); await until(async () => (await url()) === base + "/" && (await run(tv, "document.readyState + typeof __sofaField")) === "completefunction"); await Bun.sleep(150);
   await run(tv, "window.press = 13; setTimeout(() => window.press = -1, 90)"); await check("a controller moves around a website", () => run(tv, "document.activeElement.id === 'q'"));
   await run(tv, "window.press = 8; setTimeout(() => window.press = -1, 90)"); await check("and goes home", async () => (await at()) === "home");
   } else if (more) {
