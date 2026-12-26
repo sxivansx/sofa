@@ -205,8 +205,12 @@ section .search .clear, section .search .clear:active { background: none !import
 #gate [hidden] { display: none; }
 
 /* Games. The controller is held sideways, so an upright page turns it round itself. */
-#games button { width: 100%; aspect-ratio: 16/7; padding: 0; background: center/cover; background-blend-mode: normal; border-radius: 14px; overflow: hidden; display: flex; align-items: flex-end; box-shadow: 0 0 0 1.5px #0c0d0e, 0 3px 6px #0009; }
-#games b { width: 100%; padding: 30px 14px 11px; text-align: left; font-weight: 500; font-size: 17px; background: linear-gradient(to top, #000c, transparent); }
+.games button { width: 100%; aspect-ratio: 16/7; padding: 0; background: center/cover; background-blend-mode: normal; border-radius: 14px; overflow: hidden; display: flex; align-items: flex-end; box-shadow: 0 0 0 1.5px #0c0d0e, 0 3px 6px #0009; }
+.games b { width: 100%; padding: 30px 14px 11px; text-align: left; font-weight: 500; font-size: 17px; background: linear-gradient(to top, #000c, transparent); }
+.games { display: grid; gap: 12px; }
+#free { grid-template-columns: 1fr 1fr; }
+#free button { aspect-ratio: 16/10; }
+.games button:disabled { opacity: .55; }
 #rejoin { position: fixed; z-index: 5; left: 18px; right: 18px; bottom: calc(92px + env(safe-area-inset-bottom)); width: auto; }
 #play { position: fixed; z-index: 20; top: 0; left: 0; width: 100vw; height: 100dvh; background: var(--grain), linear-gradient(160deg, #3b3e43, #292b2f 45%, #1d1f22); background-blend-mode: overlay; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overflow: hidden; }
 @media (orientation: portrait) { #play { width: 100dvh; height: 100vw; transform-origin: 0 0; transform: translateX(100vw) rotate(90deg); } }

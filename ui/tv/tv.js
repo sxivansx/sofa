@@ -126,11 +126,11 @@ function rows() {
     { name: 'Phone', color: '#26292e', icon: icon('smartphone'), pair: true }] });
   if (channels.length) out.push({ key: 'live', title: 'Live TV', items: channels.slice(0, 100).map((c) => ({ name: c.name, color: '#26303a', logo: c.logo, kind: c.group, go: { t: 'play_channel', id: c.id } })) });
   if (S.videos.length) out.push({ key: 'videos', title: 'On this computer', items: S.videos.map(videoTile) });
-  const games = { key: 'games', title: 'Games', items: [
-    ...S.installed.map((g) => ({ name: g.name, installed: g.id, has: g.art, kind: g.from, color: '#2b3038', go: { t: 'open_installed', id: g.id } })),
-    ...GAMES.map((g) => ({ name: g.name, game: g.id, kind: g.kind, go: { t: 'open_game', id: g.id } }))] };
+  const games = { key: 'games', title: 'Games', items: S.installed.map((g) => ({ name: g.name, installed: g.id, has: g.art, kind: g.from, color: '#2b3038', go: { t: 'open_installed', id: g.id } })) };
+  const free = { key: 'free', title: 'Get games', items: S.free.map((g) => ({ name: g.name, free: g.id, has: g.art, busy: g.busy, kind: g.busy ? 'Downloading' : g.kind, color: '#2b3038', go: { t: 'get_game', id: g.id } })) };
+  const play = [games, free].filter((r) => r.items.length);
   // A console opens on its games.
-  if (S.look === 'console') out.unshift(games); else out.splice(out.findIndex((r) => r.key === 'queue') + 1, 0, games);
+  if (S.look === 'console') out.unshift(...play); else out.splice(out.findIndex((r) => r.key === 'queue') + 1, 0, ...play);
   return out;
 }
 // An app borrows the picture of the biggest new show it has.
@@ -146,18 +146,18 @@ const videoTile = (v) => ({
 // ---------- artwork ----------
 let artKey = '', artSide = 0, heroKey = '', artTimer;
 function showArt(i) {
-  const words = [i.name || i.sub, i.kind].join('|');
+  const words = [i.name || i.sub, i.kind, i.free].join('|');
   if (words !== heroKey) {
     heroKey = words;
     $('#hero').classList.add('change');
     $('#kind').textContent = i.kind || '';
     $('#title').textContent = i.name || i.sub;
-    $('#go').textContent = i.pair ? 'Connect' : i.app || i.show || !i.go || i.go.t === 'play_queue' ? 'Open' : 'Play';
+    $('#go').textContent = i.free ? i.busy ? 'Downloading' : 'Get' : i.pair ? 'Connect' : i.app || i.show || !i.go || i.go.t === 'play_queue' ? 'Open' : 'Play';
     void $('#hero').offsetWidth;
     $('#hero').classList.remove('change');
   }
   const still = i.film && stills[i.film];
-  const pic = i.has ? installedArt(i.installed) : i.game ? `/games/${i.game}.jpg` : i.show || i.art ? showArt.url(i.show || i.art) : i.thumb ? `https://i.ytimg.com/vi/${i.thumb}/hqdefault.jpg` : still || '/img/earth.jpg';
+  const pic = i.has ? i.free ? freeArt(i.free) : installedArt(i.installed) : i.show || i.art ? showArt.url(i.show || i.art) : i.thumb ? `https://i.ytimg.com/vi/${i.thumb}/hqdefault.jpg` : still || '/img/earth.jpg';
   if (pic === artKey) return;
   artKey = pic;
   clearTimeout(artTimer);
@@ -172,6 +172,7 @@ function showArt(i) {
     next.classList.add('on'); last.classList.remove('on');
   }, artKey ? 160 : 0);
 }
+const freeArt = (id) => `/free/${id}?k=${token}`;
 const installedArt = (id, tile) => `/installed/${id}?k=${token}${tile ? '&tile' : ''}`;
 showArt.url = (id) => `/show/${id}?k=${token}`;
 
@@ -232,13 +233,13 @@ function drawHome() {
       const row = el('section', 'row'), strip = el('div', 'strip');
       row.append(el('h3', '', r.title), strip);
       r.items.forEach((i, n) => {
-        const t = el('div', i.show || i.film || i.thumb || i.game || i.installed ? 'tile wide' : 'tile'), f = el('div', 'face');
+        const t = el('div', i.show || i.film || i.thumb || i.installed || i.free ? 'tile wide' : 'tile'), f = el('div', 'face');
         if (i.app) paintBrand(f, i.app);
         if (i.show) { f.dataset.show = i.show; f.classList.add('pic'); paintShow(f); }
-        if (i.game) { f.classList.add('pic'); f.style.backgroundImage = `url(/games/${i.game}.jpg)`; }
         t.dataset.name = i.name || i.sub;
         if (i.color) f.style.backgroundColor = i.color;
-        if (i.has) { f.classList.add('pic'); f.style.backgroundImage = `url("${installedArt(i.installed, true)}")`; }
+        if (i.has) { f.classList.add('pic'); f.style.backgroundImage = `url("${i.free ? freeArt(i.free) : installedArt(i.installed, true)}")`; }
+        if (i.busy) t.classList.add('busy');
         if (i.thumb) f.style.backgroundImage = `url(https://i.ytimg.com/vi/${i.thumb}/mqdefault.jpg)`;
         if (i.icon) f.innerHTML = i.icon;
         if (i.logo) { const l = el('img', 'logo'); l.loading = 'lazy'; l.onerror = () => l.remove(); l.src = i.logo; f.append(l); }

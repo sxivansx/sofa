@@ -407,12 +407,19 @@ function drawGames() {
     const b = btn('', g.name, () => { if (send({ t: 'open_installed', id: g.id })) tab('remote'); }); b.append(el('b', '', g.name));
     if (g.art) paintGame(b, g.id);
     return b;
-  }), ...GAMES.map((g) => { const b = btn('', g.name, () => send({ t: 'open_game', id: g.id })); b.style.backgroundImage = `url(/games/${g.id}.jpg)`; b.append(el('b', '', g.name)); return b; }));
+  }));
+  $('#games-title').hidden = !S.installed.length;
+  $('#free-title').hidden = !S.free.length;
+  $('#free').replaceChildren(...S.free.map((g) => {
+    const b = btn('', `Get ${g.name}`, () => send({ t: 'get_game', id: g.id })); b.disabled = g.busy;
+    b.append(el('b', '', g.busy ? `Downloading ${g.name}` : g.name)); if (g.art) paintGame(b, g.id, `/free/${g.id}`);
+    return b;
+  }));
   $('#my-games').replaceChildren(...S.installed.map((g) => { const li = el('li'), d = el('div'); d.append(el('b', '', g.name)); li.append(d, btn('Remove', `Remove ${g.name}`, () => send({ t: 'remove_game', id: g.id }))); return li; }));
 }
-async function paintGame(b, id) {
+async function paintGame(b, id, from = `/installed/${id}?tile`) {
   try {
-    if (!gameArt[id]) { const r = await fetch(`/installed/${id}?tile`, { headers: { 'x-sofa': token } }); if (!r.ok) return; gameArt[id] = URL.createObjectURL(await r.blob()); }
+    if (!gameArt[id]) { const r = await fetch(from, { headers: { 'x-sofa': token } }); if (!r.ok) return; gameArt[id] = URL.createObjectURL(await r.blob()); }
     b.style.backgroundImage = `url(${gameArt[id]})`;
   } catch { /* it keeps its name */ }
 }
@@ -500,7 +507,7 @@ function render() {
       li.append(b); return li;
     }) : []));
   }
-  if (changed('installed', S.installed)) drawGames();
+  if (changed('installed', [S.installed, S.free])) drawGames();
   if (changed('look', S.look)) $('#look').value = S.look;
   if (changed('sounds', S.sounds)) $('#tv-sounds').checked = S.sounds;
   if (changed('autostart', S.autostart)) $('#autostart').value = S.autostart;
