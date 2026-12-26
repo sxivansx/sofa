@@ -1,0 +1,62 @@
+# Pushing a tag like v0.1.0 builds every system and puts the downloads on the release.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, file: Sofa.exe }
+          - { os: macos-latest, file: Sofa-mac.zip }
+          - { os: ubuntu-latest, file: sofa-linux }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p out
+        shell: bash
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cargo build --release --locked
+          cp target/release/sofa.exe out/Sofa.exe
+      # One app for both Apple and Intel Macs.
+      - if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin --target aarch64-apple-darwin
+          lipo -create -output sofa target/x86_64-apple-darwin/release/sofa target/aarch64-apple-darwin/release/sofa
+          sh scripts/mac-app.sh sofa out/Sofa-mac.zip
+      # One file that runs on any Linux, however old its libraries are.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --locked --target x86_64-unknown-linux-musl
+          cp target/x86_64-unknown-linux-musl/release/sofa out/sofa-linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.file }}
+          path: out/${{ matrix.file }}
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - run: |
+          cp scripts/setup-linux.sh out/
+          gh release create "$GITHUB_REF_NAME" out/* --title "Sofa $GITHUB_REF_NAME" --notes "Windows: Sofa.exe. Mac: Sofa-mac.zip. Linux: see the readme."
+        env:
+          GH_TOKEN: ${{ github.token }}
