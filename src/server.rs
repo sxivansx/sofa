@@ -33,6 +33,7 @@ macro_rules! files {
 files! {
     "/" => "remote/index.html", "text/html; charset=utf-8";
     "/remote.css" => "remote/remote.css", "text/css; charset=utf-8";
+    "/pad.js" => "remote/pad.js", "text/javascript; charset=utf-8";
     "/remote.js" => "remote/remote.js", "text/javascript; charset=utf-8";
     "/icon.png" => "remote/icon.png", "image/png";
     "/manifest.json" => "remote/manifest.json", "application/manifest+json";
@@ -41,6 +42,11 @@ files! {
     "/tv.css" => "tv/tv.css", "text/css; charset=utf-8";
     "/tv.js" => "tv/tv.js", "text/javascript; charset=utf-8";
     "/fonts/sans.woff2" => "fonts/sans.woff2", "font/woff2";
+    "/games.js" => "games.js", "text/javascript; charset=utf-8";
+    "/games/three.js" => "games/three.js", "text/javascript; charset=utf-8";
+    "/games/hairpin.js" => "games/hairpin.js", "text/javascript; charset=utf-8";
+    "/games/hairpin.css" => "games/hairpin.css", "text/css; charset=utf-8";
+    "/games/hairpin.jpg" => "games/hairpin.jpg", "image/jpeg";
     "/icons.js" => "icons.js", "text/javascript; charset=utf-8";
     "/brands.js" => "brands.js", "text/javascript; charset=utf-8";
     "/img/earth.jpg" => "img/earth.jpg", "image/jpeg";
@@ -358,6 +364,23 @@ async fn serve(mut ws: WebSocket, hub: Arc<Hub>, from: SocketAddr) {
                                 (r, _) => r.map(drop),
                             }
                         }
+                        Msg::Pad { x, y } => {
+                            hub.pad(connection, x, y);
+                            continue;
+                        }
+                        Msg::Leave => {
+                            hub.leave(connection);
+                            Ok(())
+                        }
+                        Msg::Join { name, key } if role != Role::Tv => match hub.join(connection, &name, &key) {
+                            Ok(n) => {
+                                if !say(&mut ws, json!({"ev": "seat", "n": n})).await {
+                                    break;
+                                }
+                                Ok(())
+                            }
+                            Err(e) => Err(e),
+                        },
                         msg => hub.handle(role, msg).await,
                     };
                     if let Err(text) = result
@@ -379,6 +402,7 @@ async fn serve(mut ws: WebSocket, hub: Arc<Hub>, from: SocketAddr) {
                         }
                         continue;
                     }
+                    Ok(Some(v)) if v["ev"] == "feel" => if v["to"] == connection { v } else { continue },
                     Ok(Some(v)) => if role == Role::Tv { v } else { continue },
                     // Falling behind is fine, because the state is always sent whole.
                     Ok(None) | Err(RecvError::Lagged(_)) => hub.view(role),
@@ -392,4 +416,5 @@ async fn serve(mut ws: WebSocket, hub: Arc<Hub>, from: SocketAddr) {
         }
     }
     hub.phones.disconnected(connection);
+    hub.leave(connection);
 }

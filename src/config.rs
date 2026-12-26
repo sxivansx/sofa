@@ -14,6 +14,17 @@ pub enum Nav {
     Spatial,
 }
 
+/// How the home screen is laid out.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    /// Rows of wide tiles, like a TV box.
+    #[default]
+    Tv,
+    /// One shelf at a time in front of a full picture, like a games console.
+    Console,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct App {
     pub id: String,
@@ -57,6 +68,7 @@ pub struct Config {
     pub shows: bool,
     /// Soft clicks on the TV when moving around.
     pub sounds: bool,
+    pub look: Look,
     pub autostart: crate::autostart::Autostart,
     /// A phone has connected as host before, so the TV can stop asking for one.
     pub paired: bool,
@@ -93,6 +105,7 @@ impl Default for Config {
             channels: String::new(),
             shows: true,
             sounds: true,
+            look: Look::Tv,
             autostart: Default::default(),
             paired: false,
             host_token: token(),

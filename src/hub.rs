@@ -52,7 +52,23 @@ pub enum Screen {
     Cast {
         id: String,
     },
+    Game {
+        id: String,
+    },
     Sleep,
+}
+
+/// Games that come with Sofa. Their names and pictures are in ui/games.js.
+const GAMES: &[&str] = &["hairpin"];
+const PLAYERS: usize = 2;
+
+/// A phone that is playing.
+struct Player {
+    n: usize,
+    connection: u64,
+    /// Lets a phone that dropped off the Wi-Fi take its own seat back.
+    key: String,
+    name: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -158,6 +174,32 @@ pub enum Msg {
     PlayVideo {
         id: String,
     },
+    OpenGame {
+        id: String,
+    },
+    /// Take a seat in the game. This and the next two are handled where the
+    /// connection is known.
+    Join {
+        name: String,
+        key: String,
+    },
+    Leave,
+    /// Where the controller is, from -1 to 1 each way.
+    Pad {
+        x: f64,
+        y: f64,
+    },
+    /// Something for a player's own phone, from the TV page.
+    Feel {
+        p: usize,
+        #[serde(default)]
+        bump: u32,
+        #[serde(default)]
+        text: String,
+    },
+    Look {
+        how: crate::config::Look,
+    },
     /// Files on this phone. Handled where the connection is known.
     Offer {
         files: Vec<Offer>,
@@ -249,6 +291,7 @@ struct State {
     cast: Option<Cast>,
     volume: (u8, bool),
     pairing: Pairing,
+    players: Vec<Player>,
 }
 
 /// A phone app asks, the TV shows four digits, and the phone sends them back.
@@ -317,6 +360,7 @@ impl Hub {
             cast: None,
             volume: (100, false),
             pairing: Pairing::default(),
+            players: vec![],
         };
         Self {
             phones: Phones::new(&dir),
@@ -325,7 +369,7 @@ impl Hub {
             base,
             state: Mutex::new(state),
             browser,
-            events: broadcast::channel(64).0,
+            events: broadcast::channel(256).0,
             quiet,
             new_place: Default::default(),
         }
@@ -496,6 +540,10 @@ impl Hub {
             "now": s.now,
             "queue": s.queue,
         });
+        if let Screen::Game { id } = &s.screen {
+            v["game"] = json!(id);
+            v["players"] = s.players.iter().map(|p| json!({"n": p.n, "name": p.name})).collect();
+        }
         if role == Role::Guest {
             return v;
         }
@@ -507,6 +555,7 @@ impl Hub {
         v["shows"] = json!(s.shows.0);
         v["autostart"] = json!(s.config.autostart);
         v["sounds"] = json!(s.config.sounds);
+        v["look"] = json!(s.config.look);
         v["weather"] = json!(s.weather);
         v["city"] = json!(s.config.place.name);
         v["later"] = json!(s.later);
@@ -645,6 +694,54 @@ impl Hub {
         self.changed();
     }
 
+    /// A phone takes a seat in the game that is on. Returns which one.
+    pub fn join(&self, connection: u64, name: &str, key: &str) -> Result<usize, String> {
+        let n = {
+            let mut s = self.state.lock().unwrap();
+            if !matches!(s.screen, Screen::Game { .. }) {
+                return Err("No game is on".into());
+            }
+            let key = clip(key, 40);
+            let name = clip(name, 24);
+            match s.players.iter_mut().find(|p| p.connection == connection || (!key.is_empty() && p.key == key)) {
+                Some(p) => {
+                    p.connection = connection;
+                    p.name = name;
+                    p.n
+                }
+                None => {
+                    let free = (0..PLAYERS).find(|n| s.players.iter().all(|p| p.n != *n));
+                    let n = free.ok_or("Both seats are taken")?;
+                    s.players.push(Player { n, connection, key, name });
+                    s.players.sort_by_key(|p| p.n);
+                    n
+                }
+            }
+        };
+        self.changed();
+        Ok(n)
+    }
+
+    pub fn leave(&self, connection: u64) {
+        let left = {
+            let mut s = self.state.lock().unwrap();
+            let before = s.players.len();
+            s.players.retain(|p| p.connection != connection);
+            s.players.len() != before
+        };
+        if left {
+            self.changed();
+        }
+    }
+
+    pub fn pad(&self, connection: u64, x: f64, y: f64) {
+        let n = self.state.lock().unwrap().players.iter().find(|p| p.connection == connection).map(|p| p.n);
+        if let Some(n) = n.filter(|_| x.is_finite() && y.is_finite()) {
+            let v = json!({"ev": "pad", "p": n, "x": x.clamp(-1.0, 1.0), "y": y.clamp(-1.0, 1.0)});
+            let _ = self.events.send(Some(v));
+        }
+    }
+
     fn say(&self, text: &str, ring: bool) {
         let v = json!({"ev": "say", "text": text, "ring": ring});
         {
@@ -745,7 +842,9 @@ impl Hub {
     /// Act on one message. An `Err` is a sentence to show the person who sent it.
     pub async fn handle(self: &Arc<Self>, role: Role, msg: Msg) -> Result<(), String> {
         let allowed = match role {
-            Role::Host => !matches!(msg, Msg::Progress { .. } | Msg::Ended { .. } | Msg::Failed { .. }),
+            Role::Host => {
+                !matches!(msg, Msg::Progress { .. } | Msg::Ended { .. } | Msg::Failed { .. } | Msg::Feel { .. })
+            }
             Role::Guest => matches!(msg, Msg::Add { .. }),
             Role::Tv => true,
         };
@@ -1043,6 +1142,28 @@ impl Hub {
                 self.edit_config(|c| c.autostart = how);
             }
             Msg::Sounds { on } => self.edit_config(|c| c.sounds = on),
+            Msg::Look { how } => self.edit_config(|c| c.look = how),
+            Msg::OpenGame { id } => {
+                if !GAMES.contains(&id.as_str()) {
+                    return Err("That game isn't here".into());
+                }
+                let game = Screen::Game { id };
+                {
+                    let mut s = self.state.lock().unwrap();
+                    if s.screen != game {
+                        s.players.clear();
+                    }
+                }
+                self.show(game).await;
+            }
+            Msg::Feel { p, bump, text } => {
+                let to = self.state.lock().unwrap().players.iter().find(|x| x.n == p).map(|x| x.connection);
+                if let Some(to) = to {
+                    let v = json!({"ev": "feel", "to": to, "bump": bump.min(400), "text": clip(&text, 24)});
+                    let _ = self.events.send(Some(v));
+                }
+            }
+            Msg::Join { .. } | Msg::Leave | Msg::Pad { .. } => {}
             Msg::AddApp { name, url } => {
                 let (name, url) = (clip(&name, 24), config::web_url(&url).ok_or("That isn't a web link")?);
                 if name.is_empty() {
@@ -1191,6 +1312,39 @@ mod tests {
         }
         assert_eq!(h.finish_pairing(&code), None, "too many guesses");
         assert!(!h.start_pairing(), "and a wait before the next try");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn two_phones_take_the_two_seats() {
+        let (h, _rx, dir) = hub();
+        assert!(h.join(1, "asha", "a").is_err(), "no game is on");
+        assert!(
+            h.handle(Role::Guest, Msg::OpenGame { id: "hairpin".into() }).await.is_err(),
+            "a guest can't start one"
+        );
+        assert!(h.handle(Role::Host, Msg::OpenGame { id: "nope".into() }).await.is_err());
+        h.handle(Role::Host, Msg::OpenGame { id: "hairpin".into() }).await.unwrap();
+        assert_eq!((h.join(1, "asha", "a"), h.join(2, "ravi", "b")), (Ok(0), Ok(1)));
+        assert!(h.join(3, "meera", "c").is_err(), "both seats are taken");
+        assert_eq!(h.join(4, "asha", "a"), Ok(0), "a phone that dropped off gets its seat back");
+        h.leave(1);
+        assert_eq!(
+            h.view(Role::Guest)["players"].as_array().unwrap().len(),
+            2,
+            "its old connection closing changes nothing"
+        );
+        let mut events = h.events.subscribe();
+        h.pad(4, 7.0, f64::NAN);
+        h.pad(9, 1.0, 1.0);
+        h.pad(4, 7.0, -0.5);
+        let v = events.try_recv().unwrap().unwrap();
+        assert_eq!((&v["p"], &v["x"], &v["y"]), (&json!(0), &json!(1.0), &json!(-0.5)));
+        assert!(events.try_recv().is_err(), "nothing from a phone that isn't playing");
+        h.leave(4);
+        assert_eq!(h.join(3, "meera", "c"), Ok(0));
+        h.handle(Role::Host, Msg::Home).await.unwrap();
+        assert!(h.view(Role::Guest).get("game").is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
