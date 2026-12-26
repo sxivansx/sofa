@@ -40,6 +40,19 @@ Most are on the phone. The rest are in the file that `sofa config` prints:
 | `listen` | `0.0.0.0` lets phones connect, `127.0.0.1` stops them |
 | `apps[].nav` | `spatial` adds the focus ring, `keys` sends plain arrow keys |
 
+## Mirroring a phone
+
+Uses the phone's own button, with nothing to install on the phone.
+
+**iPhone and iPad:** install [UxPlay](https://github.com/FDH2/UxPlay) on the TV computer and restart Sofa, which finds it and keeps it running. Then open Control Centre, tap Screen Mirroring and pick Sofa. Pressing Home on the remote closes it.
+
+- Debian and Ubuntu: `sudo apt install uxplay avahi-daemon gstreamer1.0-plugins-bad gstreamer1.0-libav`
+- Windows and macOS: UxPlay has to be built from source, see its readme. If it isn't on the PATH, set `uxplay = "/full/path"` in Sofa's config. On Windows, Sofa hears late that a phone has connected, so pause what's playing first.
+- With a firewall on, allow ports 7100 to 7102 (TCP and UDP) and UDP 5353.
+- Anyone on your Wi-Fi can mirror to the TV. `mirror = false` in the config turns it off.
+
+**Android:** phones with Miracast (Samsung's Smart View, for example) can mirror to Windows' own Wireless Display app. Sofa doesn't receive Miracast itself, so this doesn't work on Linux or macOS. Pixel phones only mirror over Google Cast, which Sofa can't receive.
+
 ## Good to know
 
 - Everything between the phone and the TV stays on your Wi-Fi. Only the streaming apps and YouTube need the internet.
@@ -59,6 +72,7 @@ Most are on the phone. The rest are in the file that `sofa config` prints:
 |---|---|
 | `src/hub.rs` | What the TV is doing, and what each phone may ask for |
 | `src/browser.rs`, `src/cdp.rs` | Start the browser and drive it |
+| `src/mirror.rs` | Run UxPlay and follow what it says |
 | `src/phone.rs` | Pull files from a phone while they play |
 | `src/inject.js` | The focus ring and pointer on ordinary websites |
 | `src/server.rs` | Pages, files and sockets |
