@@ -143,3 +143,6 @@ body.offline #offline { display: block; }
 html { background: #0e0f11; } body { animation: wake .45s ease-out; }
 @keyframes wake { from { opacity: 0; } }
 #queue.alone .info .qr { display: none; }
+#code { position: fixed; z-index: 40; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(.94); padding: 2.2rem 4rem 2.6rem; text-align: center; background: var(--surface); border-radius: 1.2rem; box-shadow: 0 2rem 5rem #000c; opacity: 0; visibility: hidden; transition: opacity .2s, transform .35s cubic-bezier(.2, 1.2, .4, 1), visibility .2s; }
+#code.on { opacity: 1; visibility: visible; transform: translate(-50%, -50%); }
+#code p { font-size: 6rem; line-height: 1.1; font-weight: 500; letter-spacing: .18em; margin: .8rem -.18em 0 0; font-variant-numeric: tabular-nums; }

@@ -72,6 +72,9 @@ pub fn router(hub: Arc<Hub>) -> Router {
         .route("/show/{id}", get(show_picture))
         .route("/shows", get(shows))
         .route("/find", get(find))
+        .route("/pair", post(pair))
+        // How the app knows a TV when it tries every address on the Wi-Fi.
+        .route("/hello", get(|| async { "sofa-tv" }))
         .route("/suggest", get(suggest))
         .route("/subs/{id}", get(subtitles))
         .route("/screen", get(screen))
@@ -171,6 +174,22 @@ async fn subtitles(
     match tokio::fs::read(file).await {
         Ok(raw) => ([(header::CONTENT_TYPE, "text/vtt; charset=utf-8")], crate::media::webvtt(&raw)).into_response(),
         Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// The phone app pairing itself. An empty body asks for a code on the TV, and the
+/// digits get the owner's code back. Websites can't send the header.
+async fn pair(State(hub): App, headers: HeaderMap, body: String) -> Response {
+    if headers.get("x-sofa").is_none_or(|h| h != "app") {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if body.is_empty() {
+        return if hub.start_pairing() { StatusCode::NO_CONTENT } else { StatusCode::TOO_MANY_REQUESTS }
+            .into_response();
+    }
+    match hub.finish_pairing(body.trim()) {
+        Some(token) => token.into_response(),
+        None => StatusCode::FORBIDDEN.into_response(),
     }
 }
 

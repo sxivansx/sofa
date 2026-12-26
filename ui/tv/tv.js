@@ -555,6 +555,8 @@ function render() {
   const at = S.screen.at;
   if (at !== lastScreen) { lastScreen = at; ambient = false; lastKey = Date.now(); }
   document.body.dataset.screen = ambient ? 'ambient' : at;
+  if (S.code) $('#code p').textContent = S.code;
+  $('#code').classList.toggle('on', !!S.code);
   if (S.host_qr && $('#host-qr').dataset.for !== S.address) {
     $('#host-qr').innerHTML = S.host_qr;
     $('#host-qr').dataset.for = S.address;

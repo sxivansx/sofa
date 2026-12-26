@@ -15,6 +15,8 @@ let codes = [store.get('host'), location.hash.slice(1), store.get('guest')].filt
 let token = null;
 if (location.hash) history.replaceState(null, '', '/');
 
+// The Android app shows this page too, and does its own pairing.
+const inApp = /SofaApp/.test(navigator.userAgent);
 let S = null, ws = null, wait = 500, retry = 0;
 const send = (m) => {
   if (ws && ws.readyState === 1) { ws.send(JSON.stringify(m)); return true; }
@@ -23,6 +25,7 @@ const send = (m) => {
 };
 function connect() {
   token = codes[0];
+  if (!token && inApp) { location.href = 'sofa-app://pair'; return; }
   if (!token) return gate('Scan the code on the TV to connect this phone.');
   let denied = false, greeted = false;
   ws = new WebSocket(`ws://${location.host}/ws`);
@@ -33,7 +36,7 @@ function connect() {
       denied = true;
       for (const k of ['host', 'guest']) if (store.get(k) === token) store.set(k, '');
       codes = codes.filter((c) => c !== token);
-      if (codes.length) connect(); else gate('That code has expired. Scan the one on the TV now.');
+      if (codes.length) connect(); else if (inApp) location.href = 'sofa-app://pair'; else gate('That code has expired. Scan the one on the TV now.');
     }
     if (m.ev === 'error') toast(m.text);
     if (m.ev === 'read') sendPiece(m);

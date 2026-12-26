@@ -247,7 +247,18 @@ struct State {
     later: Vec<(u64, u64, String)>,
     cast: Option<Cast>,
     volume: (u8, bool),
+    pairing: Pairing,
 }
+
+/// A phone app asks, the TV shows four digits, and the phone sends them back.
+#[derive(Default)]
+struct Pairing {
+    code: Option<(String, Instant)>,
+    wrong: u32,
+    blocked: Option<Instant>,
+}
+
+const CODE_LASTS: Duration = Duration::from_secs(120);
 
 pub struct Hub {
     pub phones: Arc<Phones>,
@@ -303,6 +314,7 @@ impl Hub {
             later: vec![],
             cast: None,
             volume: (100, false),
+            pairing: Pairing::default(),
         };
         Self {
             phones: Phones::new(&dir),
@@ -336,6 +348,60 @@ impl Hub {
         } else {
             None
         }
+    }
+
+    /// Shows a code on the TV. False when someone has been guessing.
+    pub fn start_pairing(self: &Arc<Self>) -> bool {
+        let code = {
+            let mut s = self.state.lock().unwrap();
+            if s.pairing.blocked.is_some_and(|b| b.elapsed() < Duration::from_secs(60)) {
+                return false;
+            }
+            // Asking again shows the same code, so it can't be used to get more guesses.
+            match &s.pairing.code {
+                Some((c, at)) if at.elapsed() < CODE_LASTS => c.clone(),
+                _ => {
+                    let mut b = [0u8; 4];
+                    getrandom::fill(&mut b).expect("the system has no random source");
+                    let c = format!("{:04}", u32::from_le_bytes(b) % 10_000);
+                    s.pairing = Pairing { code: Some((c.clone(), Instant::now())), wrong: 0, blocked: None };
+                    c
+                }
+            }
+        };
+        if matches!(self.state.lock().unwrap().screen, Screen::App { .. }) {
+            self.say(&format!("Code for your phone: {code}"), true);
+        }
+        self.changed();
+        let hub = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(CODE_LASTS + Duration::from_secs(1)).await;
+            hub.changed();
+        });
+        true
+    }
+
+    /// The owner's code, for the right digits. Five wrong ones end it for a minute.
+    pub fn finish_pairing(&self, digits: &str) -> Option<String> {
+        let mut s = self.state.lock().unwrap();
+        let (code, at) = s.pairing.code.clone()?;
+        if at.elapsed() >= CODE_LASTS {
+            return None;
+        }
+        if digits != code {
+            s.pairing.wrong += 1;
+            if s.pairing.wrong >= 5 {
+                s.pairing = Pairing { code: None, wrong: 0, blocked: Some(Instant::now()) };
+            }
+            drop(s);
+            self.changed();
+            return None;
+        }
+        s.pairing = Pairing::default();
+        let token = s.config.host_token.clone();
+        drop(s);
+        self.changed();
+        Some(token)
     }
 
     pub fn video_path(&self, id: &str) -> Option<PathBuf> {
@@ -448,6 +514,7 @@ impl Hub {
         if role == Role::Tv {
             v["photos"] = json!(s.photos.len());
             v["paired"] = json!(s.config.paired);
+            v["code"] = json!(s.pairing.code.as_ref().filter(|c| c.1.elapsed() < CODE_LASTS).map(|c| &c.0));
             v["address"] = json!(self.base);
             v["host_qr"] = json!(qr(&format!("{}/#{}", self.base, s.config.host_token)));
             v["guest_qr"] = json!(qr(&guest));
@@ -1079,6 +1146,28 @@ mod tests {
     }
     fn add(n: usize, by: &str) -> Msg {
         Msg::Add { url: format!("https://youtu.be/aaaaaaaaa{n:02}"), by: by.into(), title: String::new() }
+    }
+
+    #[tokio::test]
+    async fn a_phone_pairs_with_the_digits_on_the_tv() {
+        let (h, _rx, dir) = hub();
+        assert_eq!(h.finish_pairing("0000"), None, "nobody asked yet");
+        assert!(h.start_pairing());
+        let code = h.view(Role::Tv)["code"].as_str().unwrap().to_string();
+        assert!(h.view(Role::Host).get("code").is_none() && h.view(Role::Guest).get("code").is_none());
+        assert!(h.start_pairing());
+        assert_eq!(h.view(Role::Tv)["code"], code.as_str(), "asking again is not a new code");
+        assert_eq!(h.finish_pairing("x"), None);
+        assert_eq!(h.finish_pairing(&code), Some(h.config().host_token));
+        assert_eq!(h.finish_pairing(&code), None, "it works once");
+        h.start_pairing();
+        let code = h.view(Role::Tv)["code"].as_str().unwrap().to_string();
+        for _ in 0..5 {
+            h.finish_pairing("x");
+        }
+        assert_eq!(h.finish_pairing(&code), None, "too many guesses");
+        assert!(!h.start_pairing(), "and a wait before the next try");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]
