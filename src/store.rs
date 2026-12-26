@@ -25,7 +25,8 @@ const fn free(
     Free { name, kind, winget, flathub, brew }
 }
 
-/// Free to play and share, and every one can be played alone.
+/// Free to play and share, and every one can be played alone. Homebrew has turned
+/// some of them off, so those have no name for the Mac.
 const FREE: &[Free] = &[
     free(
         "SuperTuxKart",
@@ -35,12 +36,12 @@ const FREE: &[Free] = &[
         "supertuxkart",
     ),
     free("SuperTux", "Platformer, 1+ players", "SuperTux.SuperTux", "org.supertuxproject.SuperTux", ""),
-    free("Xonotic", "Shooter, 1+ players", "Xonotic.Xonotic", "org.xonotic.Xonotic", "xonotic"),
-    free("Hedgewars", "Artillery, 1+ players", "Hedgewars.Hedgewars", "org.hedgewars.Hedgewars", "hedgewars"),
+    free("Xonotic", "Shooter, 1+ players", "Xonotic.Xonotic", "org.xonotic.Xonotic", ""),
+    free("Hedgewars", "Artillery, 1+ players", "Hedgewars.Hedgewars", "org.hedgewars.Hedgewars", ""),
     free("Speed Dreams", "Racing, 1+ players", "", "org.speed_dreams.SpeedDreams", ""),
     free("0 A.D.", "Strategy, 1+ players", "WildfireGames.0AD", "com.play0ad.zeroad", "0-ad"),
     free("OpenTTD", "Simulation, 1+ players", "OpenTTD.OpenTTD", "org.openttd.OpenTTD", "openttd"),
-    free("Warzone 2100", "Strategy, 1+ players", "Warzone2100Project.Warzone2100", "net.wz2100.wz2100", "warzone-2100"),
+    free("Warzone 2100", "Strategy, 1+ players", "Warzone2100Project.Warzone2100", "net.wz2100.wz2100", ""),
     free("Battle for Wesnoth", "Strategy, 1+ players", "", "org.wesnoth.Wesnoth", "the-battle-for-wesnoth"),
 ];
 
@@ -220,7 +221,8 @@ fn watch_brew(cask: &str, far: &impl Fn(u8), done: &std::sync::atomic::AtomicBoo
     let Some(url) = about["url"].as_str() else { return };
     let agent: ureq::Agent =
         ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(20))).build().into();
-    let size = agent.head(url).call().ok().and_then(|r| {
+    // Not every site answers when asked for the size alone. The rest is never read.
+    let size = agent.get(url).call().ok().and_then(|r| {
         let n = r.headers().get("content-length")?.to_str().ok()?;
         n.parse::<u64>().ok().filter(|n| *n > 0)
     });
