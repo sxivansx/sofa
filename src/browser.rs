@@ -152,6 +152,20 @@ async fn shot(cdp: &Cdp, session: &str) -> Result<Vec<u8>> {
     Ok(base64::engine::general_purpose::STANDARD.decode(r["data"].as_str().unwrap_or_default())?)
 }
 
+/// Linux can spend half a minute saving a crashed page to disk, and the browser
+/// reports the crash only after that. Without the dump, it says so right away.
+#[cfg(target_os = "linux")]
+fn command(exe: &Path) -> Command {
+    let mut cmd = Command::new("/bin/sh");
+    cmd.args(["-c", "ulimit -c 0; exec \"$0\" \"$@\""]).arg(exe);
+    cmd
+}
+
+#[cfg(not(target_os = "linux"))]
+fn command(exe: &Path) -> Command {
+    Command::new(exe)
+}
+
 struct Page {
     target: String,
     session: String,
@@ -246,7 +260,7 @@ impl Browser {
         let port_file = profile.join("DevToolsActivePort");
         let _ = std::fs::remove_file(&port_file);
         let home = hub.tv_url();
-        let mut cmd = Command::new(exe);
+        let mut cmd = command(exe);
         cmd.arg(format!("--user-data-dir={}", profile.display()))
             // Port 0 is a free port, on this computer only. Web pages can't connect
             // to it, because Chromium refuses any connection that names an origin.
