@@ -324,6 +324,8 @@ try {
   await call("Target.activateTarget", { targetId: tvId });
   me.key("right"); await check("right moves on to the phone's video", async () => (await run(tv, "player.currentTime")) > 0.2 && (await run(tv, "player.duration")) > 59);
   me.key("right"); me.key("right"); await check("it can skip ahead", async () => (await run(tv, "player.currentTime")) > 19);
+  me.send({ t: "speed", x: 1.5 }); await check("speed changes", () => run(tv, "player.playbackRate === 1.5"));
+  me.send({ t: "keep_phone", id: me.state.screen.id }); await check("a phone file can be kept on the computer", () => existsSync(join(home, "films/Goa.Trip.2024.1080p 2.webm")) && me.state.videos.length === 2);
   const spare = await fetch(`http://127.0.0.1:${port}/phone/${me.state.screen.id}?k=${HOST}`); await check("other devices can't fetch it", () => spare.status === 404);
   const post = await fetch(`http://127.0.0.1:${port}/piece/x`, { method: "POST", body: "x", headers: { "x-sofa": GUEST } }); await check("a guest can't send files", () => post.status === 403);
   await run(ph, "ws.close()"); await check("it keeps playing when the phone drops off", async () => { const a = await run(tv, "player.currentTime"); await Bun.sleep(400); return (await run(tv, "player.currentTime")) > a; });
