@@ -1,103 +1,76 @@
 # Sofa
 
-Screen Operated From Afar. Turns any computer and a spare screen into a TV, with your phone as the remote.
+Turn any computer and a spare screen into a smart TV. Your phone is the remote.
 
-One small Rust program for Windows, macOS and Linux. It uses the Chrome, Edge, Brave or Chromium you already have as the screen, and your phone needs nothing installed.
+![Sofa on the TV](site/img/tv-home.jpg)
 
-## Start
+## Get it
+
+You need Chrome, Edge, Brave or Chromium on the computer. Windows already has Edge.
+
+### Windows
+
+1. Download [Sofa.exe](https://github.com/sxivansx/sofa/releases/latest/download/Sofa.exe) and open it.
+2. If Windows says it protected your PC, click **More info**, then **Run anyway**.
+3. Click **Allow** when it asks about the network, so your phone can connect.
+
+### Mac
+
+1. Download [Sofa-mac.zip](https://github.com/sxivansx/sofa/releases/latest/download/Sofa-mac.zip), open it, and drag **Sofa** into Applications.
+2. Open Sofa. The first time, macOS blocks it. Click **Done**.
+3. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+
+### Linux
+
+On Ubuntu, Debian or Mint, paste this into a terminal:
 
 ```bash
-cargo run --release
+wget -qO- https://github.com/sxivansx/sofa/releases/latest/download/setup-linux.sh | sh
 ```
 
-Scan the code on the TV with your phone, on the same Wi-Fi. To open Sofa whenever the computer logs in:
+It installs everything, including a browser if there isn't one, and opens Sofa when the computer starts. Then run `~/.local/bin/sofa`.
 
-```bash
-sofa autostart on
-```
+On other systems, download [sofa-linux](https://github.com/sxivansx/sofa/releases/latest/download/sofa-linux), then run `chmod +x sofa-linux && ./sofa-linux`.
 
-On a Debian, Ubuntu or Mint computer, `sh scripts/setup-linux.sh` does all of it: browser, screen mirroring, no screen lock, and opening at login.
+### Then, on your phone
 
-## What it does
+Scan the code on the TV. Your phone has to be on the same Wi-Fi. There is no app to install.
 
-- **A TV home screen** you move around with a d-pad.
-- **YouTube's own TV interface**, not the desktop site. Search from the phone, or tap Cast in the YouTube app and pick Sofa.
-- **Casting from other apps** that use DLNA, such as many Android gallery and video apps.
-- **See the TV on your phone** and tap the picture to click there.
-- **Live TV** from your own M3U channel list. Needs Chrome 142 or newer.
-- **Any website with a d-pad.** Sofa adds a focus ring to ordinary sites, and the phone turns into a trackpad for the rest.
-- **Typing from the phone**, straight into whatever is on the TV.
-- **A shared queue.** Guests scan their own code and add YouTube videos. They can't touch anything else, and you can sign them all out with one button.
-- **Photos, videos and music from your phone**, picked in the remote and played over your Wi-Fi.
-- **Videos on the computer**, which carry on from where you stopped, with subtitles from an `.srt` or `.vtt` file next to them. Episodes named like `Show S01E02` play one after another.
-- **A clock and your photos** when nobody is using it, with the weather for your city, and a sleep timer.
-- **Messages on the TV**, now or in a while, so it works as a kitchen timer.
-- **A game controller** works on Sofa's own screens.
-- **Sleep, restart or turn off** the computer from the phone.
+To close Sofa, press Alt+F4, or Cmd+Q on a Mac.
 
-## Settings
+## Use it
 
-Most are on the phone. The rest are in the file that `sofa config` prints:
+![The phone app](site/img/phone.jpg)
 
-| Setting | What it is |
+- **Play something.** Type a song, a video or a show on your phone and tap it. It plays on the TV.
+- **Lie back.** Tap the remote icon for arrows, volume and a trackpad.
+- **Play from your phone.** Photos, videos and music, straight from your gallery.
+- **Cast.** Sofa shows up in the Cast button of the YouTube app, and in many Android gallery and video apps.
+- **Pass the aux.** Friends scan a second code and add videos to the queue. They can't touch anything else.
+- **Watch your own videos.** Anything in the computer's Movies or Videos folder, with subtitles, from where you stopped.
+- **Live TV**, from your own channel list.
+- **When nobody is watching**, it is a clock with your photos and the weather.
+
+To make Sofa offer itself when you plug in a TV, open Settings on the phone and set **When it starts** to **Ask when a TV is plugged in**.
+
+## If something is wrong
+
+| What happens | What to do |
 |---|---|
-| `media_dirs` | Folders to look for videos in |
-| `cast` | `false` hides the TV from Cast buttons |
-| `photo_dir` | Photos for the idle screen |
-| `browser`, `browser_args` | Use a certain browser, or pass it extra options |
-| `port` | 4040 unless you change it |
-| `listen` | `0.0.0.0` lets phones connect, `127.0.0.1` stops them |
-| `apps[].nav` | `spatial` adds the focus ring, `keys` sends plain arrow keys |
+| The phone can't connect | Check it is on the same Wi-Fi, and that you allowed Sofa on the network |
+| Netflix looks soft | Streaming services limit quality in computer browsers. Sofa can't change that |
+| A video file won't play | MP4 and WebM work best. Many MKV files don't |
+| Nothing opens | Install Chrome, then open Sofa again |
 
-## Mirroring a phone
+Use Sofa on your home Wi-Fi. Anyone with the code on the TV can control it.
 
-Uses the phone's own button, with nothing to install on the phone.
+## Coming next
 
-**iPhone and iPad:** install [UxPlay](https://github.com/FDH2/UxPlay) on the TV computer and restart Sofa, which finds it and keeps it running. Then open Control Centre, tap Screen Mirroring and pick Sofa. Pressing Home on the remote closes it.
+- An old Android phone as the TV box, in place of the computer
+- Small games on the TV, with two phones as the controllers
 
-- Debian and Ubuntu: `sudo apt install uxplay avahi-daemon gstreamer1.0-plugins-bad gstreamer1.0-libav`
-- Windows and macOS: UxPlay has to be built from source, see its readme. If it isn't on the PATH, set `uxplay = "/full/path"` in Sofa's config. On Windows, Sofa hears late that a phone has connected, so pause what's playing first.
-- With a firewall on, allow ports 7100 to 7102 (TCP and UDP) and UDP 5353.
-- Anyone on your Wi-Fi can mirror to the TV. `mirror = false` in the config turns it off.
+## Credits
 
-**Android:** phones with Miracast (Samsung's Smart View, for example) can mirror to Windows' own Wireless Display app. Sofa doesn't receive Miracast itself, so this doesn't work on Linux or macOS. Pixel phones only mirror over Google Cast, which Sofa can't receive.
+Shows from [TVmaze](https://www.tvmaze.com) (CC BY-SA). Weather data by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0). Type is Google Sans (OFL). Icons are Material Symbols (Apache 2.0). The Earth photo is by NASA. Logos and show pictures belong to their owners, and Sofa isn't connected with any of them.
 
-## Good to know
-
-- Everything between the phone and the TV stays on your Wi-Fi. Only the streaming apps and YouTube need the internet.
-- Files from a phone are copied to the TV computer while they play, and deleted when you stop, pick others or restart Sofa.
-- Anyone on your Wi-Fi can cast to the TV, like on any smart TV.
-- Setting a city sends it to Open-Meteo to look up the weather. Nothing is sent without one.
-- On Linux it needs a desktop, or at least a window manager, to go full screen.
-- The first start asks to accept incoming connections on macOS and Windows. The phone can't connect without it.
-- Anyone with the host code can control the TV. Traffic is plain HTTP, so use it on a home network you trust.
-- YouTube's TV interface opens because Sofa tells YouTube it is a TV. YouTube could stop that at any time. The queue uses the official embedded player and doesn't depend on it.
-- Streaming services decide what quality a PC browser gets, and it is often lower than on a real TV.
-- Which video files play depends on the browser. MP4 (H.264) and WebM are safe, and many MKV files aren't.
-
-## How it works
-
-`sofa` serves two web pages, the TV and the remote, and passes messages between them. It starts the browser full screen with its own profile and drives it over the DevTools protocol, so it needs no accessibility permission and works the same on every system.
-
-| File | Job |
-|---|---|
-| `src/hub.rs` | What the TV is doing, and what each phone may ask for |
-| `src/browser.rs`, `src/cdp.rs` | Start the browser and drive it |
-| `src/cast.rs` | Being found by, and playing for, other phone apps |
-| `src/mirror.rs` | Run UxPlay and follow what it says |
-| `src/phone.rs` | Pull files from a phone while they play |
-| `src/inject.js` | The focus ring and pointer on ordinary websites |
-| `src/server.rs` | Pages, files and sockets |
-| `ui/tv`, `ui/remote` | The two pages, with no build step |
-
-## Tests
-
-```bash
-cargo test
-```
-
-```bash
-bun scripts/e2e.ts
-```
-
-The second one runs the real program with a real browser, headless and away from your settings. Add `--online` for the YouTube parts. `scripts/linux.Dockerfile` runs it on Linux.
+Want to change the code? See [docs/building.md](docs/building.md).
