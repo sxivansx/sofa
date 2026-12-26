@@ -58,6 +58,7 @@ pub fn router(hub: Arc<Hub>) -> Router {
         .route("/photo/{n}", get(photo))
         .route("/subs/{id}", get(subtitles))
         .route("/screen", get(screen))
+        .route("/channels", get(channels))
         .route("/phone/{id}", get(phone_file))
         .route("/piece/{request}", post(piece).layer(DefaultBodyLimit::max(phone::PIECE as usize)))
         .merge(crate::cast::routes())
@@ -127,6 +128,21 @@ async fn subtitles(
     match tokio::fs::read(file).await {
         Ok(raw) => ([(header::CONTENT_TYPE, "text/vtt; charset=utf-8")], crate::media::webvtt(&raw)).into_response(),
         Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// The channel list is long, so pages fetch it once and not with every change.
+async fn channels(
+    State(hub): App,
+    ConnectInfo(from): ConnectInfo<SocketAddr>,
+    Query(q): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Response {
+    let code = headers.get("x-sofa").and_then(|h| h.to_str().ok()).unwrap_or_default();
+    if hub.role(code) == Some(Role::Host) || is_tv(&hub, from, &q) {
+        axum::Json(json!(*hub.channels())).into_response()
+    } else {
+        StatusCode::FORBIDDEN.into_response()
     }
 }
 

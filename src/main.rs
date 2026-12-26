@@ -4,12 +4,14 @@ mod cast;
 mod cdp;
 mod config;
 mod hub;
+mod live;
 mod media;
 mod mirror;
 mod phone;
 mod power;
 mod server;
 mod volume;
+mod weather;
 mod youtube;
 
 use anyhow::{Context, Result, bail};
@@ -82,6 +84,15 @@ async fn main() -> Result<()> {
         async move { hub.rescan().await }
     });
     tokio::spawn(hub.clone().watch_sleep_timer());
+    tokio::spawn(weather::run(hub.clone()));
+    tokio::spawn({
+        let hub = hub.clone();
+        async move {
+            if let Err(e) = hub.load_channels().await {
+                eprintln!("live TV: {e}");
+            }
+        }
+    });
     let cfg = hub.config();
     // Kept to this computer, there is nobody to announce anything to.
     if cfg.cast && !cfg.listen.is_loopback() {

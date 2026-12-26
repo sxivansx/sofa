@@ -55,10 +55,14 @@ pub struct Config {
     pub uxplay: Option<PathBuf>,
     pub media_dirs: Vec<PathBuf>,
     pub photo_dir: Option<PathBuf>,
+    /// Address or file of an M3U channel list, for live TV.
+    pub channels: String,
     /// A phone has connected as host before, so the TV can stop asking for one.
     pub paired: bool,
     pub host_token: String,
     pub guest_token: String,
+    /// Where the weather is for. Tables have to come last in this file.
+    pub place: crate::weather::Place,
     pub apps: Vec<App>,
 }
 
@@ -87,9 +91,11 @@ impl Default for Config {
             uxplay: None,
             media_dirs: dirs::video_dir().into_iter().collect(),
             photo_dir: None,
+            channels: String::new(),
             paired: false,
             host_token: token(),
             guest_token: token(),
+            place: Default::default(),
             apps: vec![
                 app("youtube", "YouTube", "https://www.youtube.com/tv", "#c4302b", Keys, true),
                 app("netflix", "Netflix", "https://www.netflix.com/browse", "#7d0f14", Spatial, false),

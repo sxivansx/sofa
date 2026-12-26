@@ -1,10 +1,12 @@
 //! What the TV is doing now, and everything a phone may ask of it.
 use crate::browser::{Cmd, Key};
 use crate::config::{self, App, Config, Nav};
+use crate::live::{self, Channel};
 use crate::media::{self, Video};
 use crate::phone::{Offer, Phones};
 use crate::power::{self, Power};
 use crate::volume::{self, Volume};
+use crate::weather::{self, Weather};
 use crate::youtube;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -40,6 +42,9 @@ pub enum Screen {
     },
     /// A photo or video that is on a phone.
     Phone {
+        id: String,
+    },
+    Live {
         id: String,
     },
     /// Something a phone app cast here.
@@ -87,9 +92,30 @@ pub enum Msg {
         x: f64,
         y: f64,
     },
-    /// Put a message on the TV.
+    /// Put a message on the TV, now or in a while.
     Say {
         text: String,
+        #[serde(default)]
+        minutes: u32,
+    },
+    CancelSay {
+        id: u64,
+    },
+    /// Look for this on YouTube's TV page.
+    Search {
+        q: String,
+    },
+    City {
+        name: String,
+    },
+    Channels {
+        from: String,
+    },
+    PlayChannel {
+        id: String,
+    },
+    StepChannel {
+        by: i32,
     },
     Power {
         what: Power,
@@ -194,6 +220,10 @@ struct State {
     /// sent, so it can ask for the last one again.
     last_toast: Option<(Instant, String)>,
     mirror: Mirror,
+    channels: Arc<Vec<Channel>>,
+    weather: Option<Weather>,
+    /// Messages for later: when, which, and what.
+    later: Vec<(u64, u64, String)>,
     cast: Option<Cast>,
     volume: (u8, bool),
 }
@@ -219,6 +249,8 @@ pub struct Hub {
     quiet: bool,
     /// Asks for the mirrored screen to be closed.
     pub end_mirror: tokio::sync::Notify,
+    /// The weather is wanted for somewhere else.
+    pub new_place: tokio::sync::Notify,
 }
 
 fn unix() -> u64 {
@@ -256,6 +288,9 @@ impl Hub {
             sleep_at: None,
             last_toast: None,
             mirror: Mirror::Off,
+            channels: Default::default(),
+            weather: None,
+            later: vec![],
             cast: None,
             volume: (100, false),
         };
@@ -269,6 +304,7 @@ impl Hub {
             events: broadcast::channel(64).0,
             quiet,
             end_mirror: Default::default(),
+            new_place: Default::default(),
         }
     }
 
@@ -397,6 +433,13 @@ impl Hub {
         v["phone"] = json!(self.phones.list().iter().map(|f| json!(**f)).collect::<Vec<_>>());
         v["mirror"] = json!(s.mirror);
         v["cast"] = json!(s.cast);
+        v["weather"] = json!(s.weather);
+        v["city"] = json!(s.config.place.name);
+        v["later"] = json!(s.later);
+        v["channels"] = json!([s.channels.len(), media::hash(&s.config.channels).to_string()]);
+        if let Screen::Live { id } = &s.screen {
+            v["channel"] = json!(s.channels.iter().find(|c| c.id == *id));
+        }
         v["volume"] = json!(s.volume);
         v["os"] = json!(std::env::consts::OS);
         v["progress"] = json!(s.progress);
@@ -495,6 +538,29 @@ impl Hub {
             _ => (0.0, 0.0),
         };
         (state, s.cast.clone(), at)
+    }
+
+    pub fn channels(&self) -> Arc<Vec<Channel>> {
+        self.state.lock().unwrap().channels.clone()
+    }
+
+    pub async fn load_channels(&self) -> Result<(), String> {
+        let from = self.config().channels;
+        let list =
+            tokio::task::spawn_blocking(move || live::load(&from)).await.map_err(|_| "Can't open that list")??;
+        self.state.lock().unwrap().channels = Arc::new(list);
+        self.changed();
+        Ok(())
+    }
+
+    pub fn set_weather(&self, w: Option<Weather>) {
+        self.state.lock().unwrap().weather = w;
+        self.changed();
+    }
+
+    fn say(&self, text: &str, ring: bool) {
+        let _ = self.events.send(Some(json!({"ev": "say", "text": text, "ring": ring})));
+        self.note(text);
     }
 
     pub fn cast_volume(&self) -> (u8, bool) {
@@ -614,11 +680,78 @@ impl Hub {
                     self.send(Cmd::Tap(x, y)).await;
                 }
             }
-            Msg::Say { text } => {
+            Msg::Say { text, minutes } => {
                 let text = clip(&text, 140);
-                if !text.is_empty() {
-                    let _ = self.events.send(Some(json!({"ev": "say", "text": text})));
-                    self.note(&text);
+                if text.is_empty() {
+                    return Ok(());
+                }
+                if minutes == 0 {
+                    self.say(&text, false);
+                } else {
+                    {
+                        let mut s = self.state.lock().unwrap();
+                        if s.later.len() >= 20 {
+                            return Err("There are 20 messages waiting already".into());
+                        }
+                        let id = s.next_id;
+                        s.next_id += 1;
+                        s.later.push((unix() + 60 * u64::from(minutes.min(1440)), id, text));
+                        s.later.sort();
+                    }
+                    self.changed();
+                }
+            }
+            Msg::CancelSay { id } => {
+                self.state.lock().unwrap().later.retain(|l| l.1 != id);
+                self.changed();
+            }
+            Msg::Search { q } => {
+                let q = clip(&q, 100);
+                if !q.is_empty() {
+                    let q = percent_encoding::utf8_percent_encode(&q, percent_encoding::NON_ALPHANUMERIC);
+                    self.open(App {
+                        id: "youtube".into(),
+                        name: "YouTube".into(),
+                        url: format!("https://www.youtube.com/tv#/search?q={q}"),
+                        color: String::new(),
+                        nav: Nav::Keys,
+                        tv: true,
+                    })
+                    .await;
+                }
+            }
+            Msg::City { name } => {
+                let name = clip(&name, 60);
+                let place = if name.is_empty() {
+                    Default::default()
+                } else {
+                    tokio::task::spawn_blocking(move || weather::find(&name)).await.map_err(|_| "Try that again")??
+                };
+                self.edit_config(|c| c.place = place);
+                self.new_place.notify_one();
+            }
+            Msg::Channels { from } => {
+                let from = clip(&from, 1000);
+                let check = from.clone();
+                // Only keep a list that works.
+                let list =
+                    tokio::task::spawn_blocking(move || live::load(&check)).await.map_err(|_| "Try that again")??;
+                self.state.lock().unwrap().channels = Arc::new(list);
+                self.edit_config(|c| c.channels = from);
+            }
+            Msg::PlayChannel { id } => {
+                if !self.channels().iter().any(|c| c.id == id) {
+                    return Err("That channel is gone".into());
+                }
+                self.state.lock().unwrap().progress = None;
+                self.show(Screen::Live { id }).await;
+            }
+            Msg::StepChannel { by } => {
+                let Screen::Live { id } = self.state.lock().unwrap().screen.clone() else { return Ok(()) };
+                let list = self.channels();
+                if let Some(i) = list.iter().position(|c| c.id == id) {
+                    let n = (i as i64 + i64::from(by.signum())).rem_euclid(list.len() as i64);
+                    self.show(Screen::Live { id: list[n as usize].id.clone() }).await;
                 }
             }
             Msg::Power { what } => {
@@ -854,6 +987,18 @@ impl Hub {
     pub async fn watch_sleep_timer(self: Arc<Self>) {
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
+            let said: Vec<_> = {
+                let mut s = self.state.lock().unwrap();
+                let now = unix();
+                let n = s.later.partition_point(|l| l.0 <= now);
+                s.later.drain(..n).collect()
+            };
+            for (_, _, text) in &said {
+                self.say(text, true);
+            }
+            if !said.is_empty() {
+                self.changed();
+            }
             let due = {
                 let mut s = self.state.lock().unwrap();
                 let due = s.sleep_at.is_some_and(|t| unix() >= t);

@@ -51,7 +51,7 @@
   </section>
 
   <section id="tab-apps" hidden>
-    <form id="link"><input inputmode="url" autocapitalize="off" autocomplete="off" placeholder="Paste a link to open on the TV" aria-label="Link to open"><button>Open</button></form>
+    <form id="link"><input autocapitalize="off" autocomplete="off" enterkeyhint="go" placeholder="Search YouTube or paste a link" aria-label="Search YouTube or paste a link"><button>Go</button></form>
     <div id="apps"></div>
     <h2>On this phone</h2>
     <button class="wide" id="choose">Show photos, videos or music on the TV</button>
@@ -64,6 +64,7 @@
     <h2>Mirror a phone</h2>
     <p class="hint" id="mirror-iphone"></p>
     <p class="hint" id="mirror-android"></p>
+    <div id="live" hidden><h2>Live TV</h2><input id="find-channel" placeholder="Find a channel" aria-label="Find a channel"><ul id="channels"></ul></div>
     <h2 id="videos-title">On the computer</h2>
     <ul id="videos"></ul>
   </section>
@@ -79,7 +80,8 @@
 
   <section id="tab-more" hidden>
     <h2>Put a message on the TV</h2>
-    <form id="say"><input maxlength="140" placeholder="Dinner is ready" aria-label="Message for the TV"><button>Show</button></form>
+    <form id="say"><input maxlength="140" placeholder="Dinner is ready" aria-label="Message for the TV"><select id="when" aria-label="When to show it"><option value="0">Now</option><option value="5">In 5 min</option><option value="10">In 10 min</option><option value="15">In 15 min</option><option value="30">In 30 min</option><option value="60">In 1 hour</option></select><button>Show</button></form>
+    <ul id="later"></ul>
     <h2>Sleep timer</h2>
     <div class="keys four" id="sleep"><button data-m="15">15 min</button><button data-m="30">30 min</button><button data-m="60">1 hour</button><button data-m="0">Off</button></div>
     <p id="sleep-text" class="hint"></p>
@@ -90,6 +92,12 @@
       <label>Show the clock after this many idle minutes<input name="idle" type="number" min="0" max="240" inputmode="numeric"></label>
       <button>Save</button>
     </form>
+    <h2>Weather</h2>
+    <form id="city"><input maxlength="60" placeholder="Your city" aria-label="City for the weather"><button>Save</button></form>
+    <p class="hint">Shows on the home screen and the clock. Leave it empty to turn it off. <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p>
+    <h2>Live TV</h2>
+    <form id="channel-list"><input inputmode="url" autocapitalize="off" autocomplete="off" placeholder="Address of an M3U channel list" aria-label="Channel list"><button>Save</button></form>
+    <p class="hint">Use a list you are allowed to watch. Leave it empty to remove Live TV.</p>
     <h2>Home screen apps</h2>
     <ul id="edit-apps"></ul>
     <form id="add-app"><input name="name" maxlength="24" placeholder="Name" aria-label="App name"><input name="url" inputmode="url" autocapitalize="off" placeholder="Web address" aria-label="App address"><button>Add app</button></form>

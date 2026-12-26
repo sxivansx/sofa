@@ -137,8 +137,11 @@ fn files(root: &Path, ext: &[&str]) -> Vec<PathBuf> {
 
 /// Stable across restarts, and says nothing about where the file is (FNV-1a).
 fn id(p: &Path) -> String {
-    let h = p.to_string_lossy().bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
-    format!("{h:016x}")
+    format!("{:016x}", hash(&p.to_string_lossy()))
+}
+
+pub fn hash(s: &str) -> u64 {
+    s.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3))
 }
 
 /// `Some.Movie.2019.1080p.x264` reads better as `Some Movie 2019`.

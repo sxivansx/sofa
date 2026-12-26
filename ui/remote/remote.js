@@ -212,8 +212,27 @@ const field = (form, fn) => (form.onsubmit = (e) => {
   const i = form.querySelector('input'), v = i.value.trim();
   if (v && fn(v)) { i.value = ''; i.blur(); }
 });
-field($('#link'), (url) => { const ok = send({ t: 'open_link', url }); if (ok) tab('remote'); return ok; });
-field($('#say'), (text) => { const ok = send({ t: 'say', text }); if (ok) toast('It is on the TV'); return ok; });
+field($('#link'), (url) => { const link = !/\s/.test(url) && /[^.]\.[^.]/.test(url) || url.includes('://'); const ok = send(link ? { t: 'open_link', url } : { t: 'search', q: url }); if (ok) tab('remote'); return ok; });
+field($('#say'), (text) => { const minutes = +$('#when').value, ok = send({ t: 'say', text, minutes }); if (ok) toast(minutes ? `The TV will say it in ${minutes} minutes` : 'It is on the TV'); return ok; });
+// These two may be sent empty, to turn something off.
+for (const [form, make] of [['#city', (name) => ({ t: 'city', name })], ['#channel-list', (from) => ({ t: 'channels', from })]]) {
+  $(form).onsubmit = (e) => { e.preventDefault(); const i = $(form + ' input'); if (send(make(i.value.trim()))) { i.blur(); toast('Checking'); } };
+}
+let channels = [];
+async function loadChannels() {
+  try { channels = S.channels[0] ? await (await fetch('/channels', { headers: { 'x-sofa': token } })).json() : []; } catch { seen.channels = ''; }
+  drawChannels();
+}
+function drawChannels() {
+  $('#live').hidden = !channels.length;
+  const q = $('#find-channel').value.trim().toLowerCase();
+  const found = channels.filter((c) => (c.name + ' ' + c.group).toLowerCase().includes(q));
+  $('#channels').replaceChildren(...found.slice(0, 40).map((c) => {
+    const li = el('li'), b = btn('', '', () => { if (send({ t: 'play_channel', id: c.id })) tab('remote'); }), d = el('div');
+    b.className = 'row'; d.append(el('b', '', c.name)); if (c.group) d.append(el('small', '', c.group)); b.append(d); li.append(b); return li;
+  }), ...(found.length > 40 ? [el('p', 'none', `${found.length - 40} more. Type to find one.`)] : []));
+}
+$('#find-channel').oninput = drawChannels;
 field($('#add'), (url) => {
   if (S.role === 'guest' && !$('#my-name').value.trim()) { toast('Add your name first'); $('#my-name').focus(); return false; }
   return send({ t: 'add', url, by: S.role === 'guest' ? $('#my-name').value.trim() : S.name });
@@ -259,11 +278,18 @@ function render() {
     : at === 'video' ? `Playing ${(S.videos.find((v) => v.id === S.screen.id) || {}).title || 'a video'}`
     : S.mirror === 'showing' ? "Showing a phone's screen"
     : at === 'phone' ? `Showing ${(S.phone.find((f) => f.id === S.screen.id) || {}).name || 'a file from a phone'}`
+    : at === 'live' ? `Watching ${(S.channel && S.channel.name) || 'live TV'}`
     : at === 'cast' ? `Playing ${(S.cast && S.cast.title) || 'something from a phone app'}`
     : at === 'queue' ? (title ? `Playing ${title}` : 'Waiting for the first video') : 'On the home screen';
 
   const media = ['video', 'phone', 'cast', 'queue'].includes(at) && S.progress && S.progress[1] > 0;
   if (changed('spot', media ? S.progress : null)) { spot = media ? { at: S.progress[0], length: S.progress[1], on: S.progress[2], when: Date.now() } : null; drawSpot(); }
+  if (changed('channels', S.channels)) loadChannels();
+  if (changed('city', S.city)) $('#city input').value = S.city;
+  if (changed('later', S.later)) $('#later').replaceChildren(...S.later.map(([at, id, text]) => {
+    const li = el('li'), d = el('div'); d.append(el('b', '', text), el('small', '', `At ${new Date(at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`));
+    li.append(d, btn('Cancel', `Cancel ${text}`, () => send({ t: 'cancel_say', id }))); return li;
+  }));
   $('#video-keys').hidden = at !== 'video';
   if (changed('apps', S.apps)) {
     $('#apps').replaceChildren(...S.apps.map((a) => { const b = btn(a.name, '', () => { if (send({ t: 'open_app', id: a.id })) tab('remote'); }); b.style.background = a.color; return b; }));
