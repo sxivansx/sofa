@@ -3,6 +3,9 @@
   const say = window.__sofaPad;
   if (window !== window.top || !say) return;
   delete window.__sofaPad;
+  // Asked twice when a page is quick to load, and one press must not count as two.
+  if (window.__sofaPadOn) return;
+  Object.defineProperty(window, '__sofaPadOn', { value: true });
   const KEYS = { 0: 'ok', 1: 'back', 3: 'play', 9: 'play', 6: 'quieter', 7: 'louder', 8: 'home', 16: 'home', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
   const read = () => [...Navigator.prototype.getGamepads.call(navigator)].filter(Boolean);
   // YouTube's TV page would answer to it as well. Any other page that asks for

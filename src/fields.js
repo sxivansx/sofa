@@ -4,6 +4,9 @@
   const say = window.__sofaFields;
   if (window !== window.top || !say) return;
   delete window.__sofaFields;
+  // Asked twice when a page is quick to load, and one press must not count as two.
+  if (window.__sofaFieldsOn) return;
+  Object.defineProperty(window, '__sofaFieldsOn', { value: true });
   // YouTube's TV page has a keyboard of its own.
   if (location.hostname === 'www.youtube.com' && location.pathname.startsWith('/tv')) return;
   const ANY = 'input, textarea, [contenteditable]:not([contenteditable="false"])';
