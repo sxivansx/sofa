@@ -371,6 +371,43 @@ pub async fn run(hub: Arc<Hub>) {
 
 // ---------- opening ----------
 
+/// The pages of the computer's own settings that a TV needs.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Settings {
+    Wifi,
+    Bluetooth,
+    Display,
+    Sound,
+}
+
+impl Settings {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Wifi => "Wi-Fi",
+            Self::Bluetooth => "Bluetooth",
+            Self::Display => "Display",
+            Self::Sound => "Sound",
+        }
+    }
+
+    pub fn open(self) -> String {
+        let [windows, mac, linux] = match self {
+            Self::Wifi => ["network-wifi", "wifi-settings-extension", "wifi"],
+            Self::Bluetooth => ["bluetooth", "BluetoothSettings", "bluetooth"],
+            Self::Display => ["display", "Displays-Settings.extension", "display"],
+            Self::Sound => ["sound", "Sound-Settings.extension", "sound"],
+        };
+        if cfg!(windows) {
+            format!("ms-settings:{windows}")
+        } else if cfg!(target_os = "macos") {
+            format!("x-apple.systempreferences:com.apple.{mac}")
+        } else {
+            format!("settings:{linux}")
+        }
+    }
+}
+
 /// Opens it the way a double click would.
 #[cfg(windows)]
 pub fn launch(what: &str) -> bool {
@@ -411,6 +448,18 @@ pub fn launch(what: &str) -> bool {
 pub fn launch(what: &str) -> bool {
     if cfg!(target_os = "macos") {
         return start("open", what);
+    }
+    if let Some(page) = what.strip_prefix("settings:") {
+        // Each desktop has its own, so the first one that is there and opens.
+        let kde = match page {
+            "wifi" => "kcm_networkmanagement",
+            "bluetooth" => "kcm_bluetooth",
+            "display" => "kcm_kscreen",
+            _ => "kcm_pulseaudio",
+        };
+        return start("gnome-control-center", page)
+            || start("cinnamon-settings", if page == "wifi" { "network" } else { page })
+            || start("systemsettings", kde);
     }
     if what.ends_with(".desktop") {
         let id = Path::new(what).file_stem().unwrap_or_default().to_string_lossy().into_owned();

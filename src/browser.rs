@@ -25,6 +25,10 @@ const NOTE: &str = "(text) => {
 }";
 const INJECT: &str = include_str!("inject.js");
 const SOUND: &str = include_str!("sound.js");
+/// The only thing a page can call. All it can do is press a button on the remote.
+const PAD: &str = "__sofaPad";
+/// And this one says which typing field is in use.
+const FIELDS: &str = "__sofaFields";
 
 #[derive(Debug)]
 pub enum Cmd {
@@ -36,6 +40,8 @@ pub enum Cmd {
     Key(Key),
     Text(String),
     Backspace,
+    /// To the next typing field or the one before, or press Enter for 0.
+    Field(i32),
     Move(f64, f64),
     Click,
     Scroll(f64),
@@ -212,7 +218,13 @@ pub async fn run(hub: Arc<Hub>, mut rx: mpsc::Receiver<Cmd>, exe: PathBuf, headl
 }
 
 /// Returns true when the user closed the browser on purpose.
-async fn session(hub: &Hub, rx: &mut mpsc::Receiver<Cmd>, exe: &Path, headless: bool, on_tv: bool) -> Result<bool> {
+async fn session(
+    hub: &Arc<Hub>,
+    rx: &mut mpsc::Receiver<Cmd>,
+    exe: &Path,
+    headless: bool,
+    on_tv: bool,
+) -> Result<bool> {
     let (mut b, mut events) = Browser::launch(hub, exe, headless, on_tv).await?;
     loop {
         tokio::select! {
@@ -221,6 +233,17 @@ async fn session(hub: &Hub, rx: &mut mpsc::Receiver<Cmd>, exe: &Path, headless: 
                 Some(ev) if ev["method"] == "Target.targetCrashed" => {
                     let _ = b.child.kill().await;
                     bail!("a page crashed");
+                }
+                Some(ev) if ev["method"] == "Runtime.bindingCalled" => {
+                    let front = b.pages.last().is_some_and(|p| ev["sessionId"] == p.session);
+                    let said = ev["params"]["payload"].as_str().filter(|_| b.app.is_some() && front);
+                    match said {
+                        Some(f) if ev["params"]["name"] == FIELDS => {
+                            hub.field(serde_json::from_str(f).unwrap_or_default());
+                        }
+                        Some(k) => hub.controller(k.into()),
+                        None => {}
+                    }
                 }
                 Some(ev) => b.event(ev).await,
                 None => break,
@@ -373,6 +396,10 @@ impl Browser {
         let session = r["sessionId"].as_str().context("no session")?.to_string();
         self.cdp.call(Some(&session), "Page.enable", json!({})).await?;
         self.pages.push(Page { target: target.into(), session });
+        if self.app.is_some() {
+            // Signing in often happens in a window of its own.
+            let _ = tokio::time::timeout(Duration::from_millis(1500), self.listen()).await;
+        }
         Ok(())
     }
 
@@ -420,6 +447,7 @@ impl Browser {
                 if self.app.is_some() {
                     // A page that has just died never answers, and a busy one may take its time.
                     let _ = tokio::time::timeout(Duration::from_millis(800), self.set_sound(false)).await;
+                    let _ = tokio::time::timeout(Duration::from_millis(800), self.listen()).await;
                 }
             }
             Some("Target.targetDestroyed") => {
@@ -446,6 +474,17 @@ impl Browser {
         self.app = None;
         self.stay_dark().await;
         self.navigate(&self.home.clone()).await
+    }
+
+    /// Hear about controllers and typing fields on this page. A new page forgets
+    /// what the last one could call, and only taking it away first brings it back.
+    async fn listen(&self) -> Result<()> {
+        for name in [PAD, FIELDS] {
+            self.page("Runtime.removeBinding", json!({"name": name})).await?;
+            self.page("Runtime.addBinding", json!({"name": name})).await?;
+        }
+        self.eval(include_str!("gamepad.js")).await?;
+        self.eval(include_str!("fields.js")).await.map(drop)
     }
 
     /// Makes this page as loud as the TV is set to, and shows the bar if `seen`.
@@ -592,6 +631,10 @@ impl Browser {
                         self.page("Input.insertText", json!({"text": c.to_string()})).await?;
                     }
                 }
+            }
+            Cmd::Field(0) => self.press_key(Key::Ok).await?,
+            Cmd::Field(step) => {
+                self.eval(&format!("window.__sofaField && __sofaField({step})")).await?;
             }
             Cmd::Backspace => self.press("Backspace", 8, "").await?,
             Cmd::Move(dx, dy) => {

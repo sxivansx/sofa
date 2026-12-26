@@ -7,6 +7,7 @@ mod cast;
 mod cdp;
 mod config;
 mod hub;
+mod input;
 mod installed;
 mod live;
 mod media;

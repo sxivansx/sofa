@@ -123,17 +123,33 @@ fn library() -> Option<PathBuf> {
     places.into_iter().find(|p| p.symlink_metadata().is_ok())
 }
 
-/// Downloads and installs it, which can take minutes.
-pub fn install(f: &Free) -> Result<(), String> {
+/// Downloads and installs it, which can take minutes, and says how far it is.
+pub fn install(f: &Free, far: impl Fn(u8) + Sync) -> Result<(), String> {
     let program = library().ok_or("There is nothing on this computer to download it with")?;
-    let run = |args: &[&str]| {
+    let run = |args: &[&str]| -> std::io::Result<bool> {
         let mut c = Command::new(&program);
-        c.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+        c.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
-        c.output()
+        let mut child = c.spawn()?;
+        let done = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|s| {
+            if cfg!(target_os = "macos") {
+                s.spawn(|| watch_brew(f.here(), &far_only_up(&far), &done));
+                let _ = child.stdout.take().map(|mut o| std::io::copy(&mut o, &mut std::io::sink()));
+            } else if let Some(out) = child.stdout.take() {
+                follow(out, &far_only_up(&far));
+            }
+            let status = child.wait();
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            let status = status?;
+            if !status.success() {
+                eprintln!("games: {} ended with {status}", f.name);
+            }
+            Ok(status.success())
+        })
     };
-    let done = if cfg!(windows) {
+    let ok = if cfg!(windows) {
         let quiet =
             ["--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"];
         run(&[&["install", "--id", f.here(), "--exact", "--source", "winget"], &quiet[..]].concat())
@@ -143,18 +159,80 @@ pub fn install(f: &Free) -> Result<(), String> {
         // Only for this user, which needs no password.
         let from = "https://dl.flathub.org/repo/flathub.flatpakrepo";
         let _ = run(&["remote-add", "--user", "--if-not-exists", "flathub", from]);
-        run(&["install", "--user", "--noninteractive", "flathub", f.here()])
+        run(&["install", "--user", "--assumeyes", "flathub", f.here()])
     };
-    match done {
-        Ok(o) if o.status.success() => Ok(()),
-        Ok(o) => {
-            eprintln!("games: {} ended with {}. {}", f.name, o.status, String::from_utf8_lossy(&o.stderr).trim());
-            Err(format!("{} didn't download", f.name))
+    if ok.unwrap_or(false) { Ok(()) } else { Err(format!("{} didn't download", f.name)) }
+}
+
+/// A bar that runs backwards looks broken, and one download can be several files.
+fn far_only_up(far: &(impl Fn(u8) + Sync)) -> impl Fn(u8) + Sync + '_ {
+    let last = std::sync::atomic::AtomicU8::new(0);
+    move |n| {
+        if last.fetch_max(n, std::sync::atomic::Ordering::Relaxed) < n {
+            far(n);
         }
-        Err(e) => {
-            eprintln!("games: {}: {e}", program.display());
-            Err(format!("{} didn't download", f.name))
+    }
+}
+
+/// Reads the progress that winget and Flatpak draw as text.
+fn follow(mut out: impl std::io::Read, far: &impl Fn(u8)) {
+    let (mut buf, mut line) = ([0u8; 4096], vec![]);
+    while let Ok(n) = out.read(&mut buf) {
+        if n == 0 {
+            break;
         }
+        // They redraw one line over and over, so any of these ends a drawing.
+        for &b in &buf[..n] {
+            if !matches!(b, b'\r' | b'\n' | 8 | 27) {
+                line.push(b);
+                continue;
+            }
+            if let Some(p) = percent(&String::from_utf8_lossy(&line)) {
+                far(p);
+            }
+            line.clear();
+        }
+        line.truncate(4096);
+    }
+}
+
+/// How far "34%" or "12.5 MB / 50 MB" is.
+fn percent(line: &str) -> Option<u8> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    if let Some(p) = words.iter().rev().find_map(|w| w.strip_suffix('%')?.parse::<f64>().ok()) {
+        return Some(p.clamp(0.0, 100.0) as u8);
+    }
+    let size = |n: &str, unit: &str| {
+        let k = ["B", "KB", "MB", "GB"].iter().position(|u| *u == unit)?;
+        Some(n.replace(',', ".").parse::<f64>().ok()? * 1024f64.powi(k as i32))
+    };
+    words.windows(5).rev().find_map(|w| {
+        let (a, b) = (size(w[0], w[1])?, size(w[3], w[4])?);
+        (w[2] == "/" && b > 0.0).then(|| (a / b * 100.0).clamp(0.0, 100.0) as u8)
+    })
+}
+
+/// Homebrew says nothing on the way, so watch the file it is filling.
+fn watch_brew(cask: &str, far: &impl Fn(u8), done: &std::sync::atomic::AtomicBool) {
+    let about = crate::live::get(&format!("https://formulae.brew.sh/api/cask/{cask}.json"), 1 << 20);
+    let about: Value = about.and_then(|a| serde_json::from_str(&a).ok()).unwrap_or_default();
+    // An Intel Mac can get a different file, and then there is no bar.
+    let Some(url) = about["url"].as_str() else { return };
+    let agent: ureq::Agent =
+        ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(20))).build().into();
+    let size = agent.head(url).call().ok().and_then(|r| {
+        let n = r.headers().get("content-length")?.to_str().ok()?;
+        n.parse::<u64>().ok().filter(|n| *n > 0)
+    });
+    let (Some(size), Some(home)) = (size, dirs::home_dir()) else { return };
+    let end = format!("--{}.incomplete", url.rsplit('/').next().unwrap_or(url));
+    let folder = home.join("Library/Caches/Homebrew/downloads");
+    while !done.load(std::sync::atomic::Ordering::Relaxed) {
+        let files = std::fs::read_dir(&folder).into_iter().flatten().flatten();
+        if let Some(f) = files.into_iter().find(|f| f.file_name().to_string_lossy().ends_with(&end)) {
+            far((f.metadata().map_or(0, |m| m.len()) * 100 / size).min(100) as u8);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(700));
     }
 }
 
@@ -195,6 +273,18 @@ mod tests {
         let ids: std::collections::HashSet<_> = FREE.iter().map(Free::id).collect();
         assert_eq!(ids.len(), FREE.len());
         assert!(find("../../etc").is_none());
+    }
+
+    #[test]
+    fn reads_how_far_it_is() {
+        assert_eq!(percent("  ██████▒▒▒▒  12.5 MB / 50.0 MB"), Some(25));
+        assert_eq!(percent("  ███  1024 KB / 2.00 MB"), Some(50));
+        assert_eq!(percent("Installing 1/2… ████ 34%  1.2 MB/s"), Some(34));
+        assert_eq!(percent("Found SuperTux [SuperTux.SuperTux] Version 0.7.0"), None);
+        let seen = std::sync::Mutex::new(vec![]);
+        let far = |n| seen.lock().unwrap().push(n);
+        follow(&b"10%\r50%\r20%\r90%\nDone\n"[..], &far_only_up(&far));
+        assert_eq!(*seen.lock().unwrap(), [10, 50, 90]);
     }
 
     #[test]

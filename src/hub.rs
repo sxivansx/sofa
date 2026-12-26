@@ -1,6 +1,7 @@
 //! What the TV is doing now, and everything a phone may ask of it.
 use crate::browser::{Cmd, Key};
 use crate::config::{self, App, Config, Nav};
+use crate::input::{self, Do};
 use crate::installed::{self, Game};
 use crate::live::{self, Channel};
 use crate::media::{self, Video};
@@ -95,6 +96,18 @@ pub struct Item {
     pub by: String,
 }
 
+/// A typing field on the TV. What is in it never leaves the page.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Field {
+    id: u32,
+    name: String,
+    /// A password, so the phone hides it too.
+    secret: bool,
+    back: bool,
+    next: bool,
+    more: bool,
+}
+
 /// Everything a page may send. Unknown or badly formed messages are dropped.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -183,6 +196,14 @@ pub enum Msg {
     },
     OpenGame {
         id: String,
+    },
+    /// To the next typing field, or the one before. 0 presses Enter.
+    Field {
+        step: i32,
+    },
+    /// Open the computer's own settings.
+    OpenSettings {
+        what: installed::Settings,
     },
     /// Open a game installed on this computer.
     OpenInstalled {
@@ -319,6 +340,9 @@ struct State {
     programs: Vec<Game>,
     /// Free games being downloaded, in order.
     getting: VecDeque<String>,
+    /// How far the first of them is, out of 100, once that is known.
+    got: Option<u8>,
+    field: Option<Field>,
     /// Counts what was opened, so an old watcher knows it is out of date.
     opened: u64,
 }
@@ -395,6 +419,8 @@ impl Hub {
             games: vec![],
             programs: vec![],
             getting: VecDeque::new(),
+            got: None,
+            field: None,
             opened: 0,
         };
         Self {
@@ -586,6 +612,8 @@ impl Hub {
         v["screen"] = json!(s.screen);
         v["apps"] = json!(s.config.apps);
         v["installed"] = json!(s.games);
+        v["field"] = json!(s.field.as_ref().filter(|_| matches!(s.screen, Screen::App { .. })));
+        v["got"] = json!([s.getting.front(), s.got]);
         v["free"] = json!(store::offers(&s.games, s.getting.iter()));
         v["videos"] = json!(s.videos);
         v["phone"] = json!(self.phones.list().iter().map(|f| json!(**f)).collect::<Vec<_>>());
@@ -629,7 +657,11 @@ impl Hub {
     }
 
     async fn show(&self, screen: Screen) {
-        self.state.lock().unwrap().screen = screen;
+        {
+            let mut s = self.state.lock().unwrap();
+            s.screen = screen;
+            s.field = None;
+        }
         self.changed();
         self.send(Cmd::Home).await;
     }
@@ -719,6 +751,35 @@ impl Hub {
         self.state.lock().unwrap().shows.1.clone()
     }
 
+    /// The typing field in use on the TV, which a page just told us.
+    pub fn field(&self, field: Option<Field>) {
+        let field = field.map(|f| Field { name: clip(&f.name, 40), ..f });
+        {
+            let mut s = self.state.lock().unwrap();
+            if s.field == field {
+                return;
+            }
+            s.field = field;
+        }
+        self.changed();
+    }
+
+    fn is_program(&self) -> bool {
+        matches!(self.state.lock().unwrap().screen, Screen::Program { .. })
+    }
+
+    /// A button on a game controller, pressed while an app is open.
+    pub fn controller(self: &Arc<Self>, button: String) {
+        let msg = match button.as_str() {
+            "home" => Msg::Home,
+            "louder" => Msg::Volume { v: "up".into() },
+            "quieter" => Msg::Volume { v: "down".into() },
+            _ => Msg::Key { k: button },
+        };
+        let hub = self.clone();
+        tokio::spawn(async move { hub.handle(Role::Host, msg).await });
+    }
+
     pub fn is_home(&self) -> bool {
         self.state.lock().unwrap().screen == Screen::Home
     }
@@ -751,24 +812,34 @@ impl Hub {
         self.check_pictures();
     }
 
-    async fn get_games(&self) {
+    fn got(&self, percent: u8) {
+        self.state.lock().unwrap().got = Some(percent);
+        self.changed();
+    }
+
+    async fn get_games(self: &Arc<Self>) {
         loop {
             let Some(id) = self.state.lock().unwrap().getting.front().cloned() else { return };
-            let quiet = self.quiet;
+            let (quiet, far) = (self.quiet, self.clone());
             let done = tokio::task::spawn_blocking(move || {
                 let Some(game) = store::find(&id) else { return Ok(String::new()) };
                 if quiet {
+                    far.got(42);
                     std::thread::sleep(Duration::from_secs(1));
                     return Err(format!("{} didn't download", game.name));
                 }
-                store::install(game).map(|()| format!("{} is ready to play", game.name))
+                store::install(game, |n| far.got(n)).map(|()| format!("{} is ready to play", game.name))
             });
             let said = done.await.unwrap_or_else(|_| Err("That didn't download".into()));
             if said.is_ok() {
                 self.find_games().await;
                 self.new_games.notify_one();
             }
-            self.state.lock().unwrap().getting.pop_front();
+            {
+                let mut s = self.state.lock().unwrap();
+                s.getting.pop_front();
+                s.got = None;
+            }
             let (Ok(text) | Err(text)) = said;
             self.toast(&text);
             self.changed();
@@ -814,7 +885,8 @@ impl Hub {
                 }
             }
             // Its picture stays up until it has something to show, but never for long.
-            for _ in 0..6 {
+            // Without a folder there is no telling, so just give it a moment.
+            for _ in 0..if game.folder.is_some() { 6 } else { 2 } {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 if on().await {
                     break;
@@ -828,7 +900,14 @@ impl Hub {
             // that has been on for a while, and then gone for a while, has been closed.
             let (mut played, mut gone) = (0, 0);
             loop {
-                tokio::time::sleep(Duration::from_secs(3)).await;
+                let mut held = 0;
+                for _ in 0..12 {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    held = if input::wants_home() { held + 1 } else { 0 };
+                    if held >= 3 && still() {
+                        return hub.show(Screen::Home).await;
+                    }
+                }
                 if !still() {
                     return;
                 }
@@ -1014,6 +1093,27 @@ impl Hub {
         if !allowed {
             return Err("Only the host can do that".into());
         }
+        // Something else is on the screen, so the remote works on the computer itself.
+        if role == Role::Host && self.is_program() {
+            let act = |d: Do| if self.quiet { Ok(()) } else { input::send(d) };
+            let tidy = |n: f64| if n.is_finite() { n.clamp(-2000.0, 2000.0) } else { 0.0 };
+            match &msg {
+                Msg::Key { k } => return Key::parse(k).map_or(Ok(()), |k| act(Do::Key(k))),
+                Msg::Text { s } => return clip_text(s).chars().try_for_each(|c| act(Do::Char(c))),
+                Msg::Backspace => return act(Do::Backspace),
+                Msg::Click => return act(Do::Click),
+                // These come many times a second, so one complaint for a click will do.
+                Msg::Move { x, y } => {
+                    let _ = act(Do::Move(tidy(*x), tidy(*y)));
+                    return Ok(());
+                }
+                Msg::Scroll { y } => {
+                    let _ = act(Do::Scroll(tidy(*y)));
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
         match msg {
             Msg::Key { k } => {
                 let Some(k) = Key::parse(&k) else { return Ok(()) };
@@ -1026,6 +1126,7 @@ impl Hub {
             }
             Msg::Text { s } => self.send(Cmd::Text(clip_text(&s))).await,
             Msg::Backspace => self.send(Cmd::Backspace).await,
+            Msg::Field { step } => self.send(Cmd::Field(step.signum())).await,
             Msg::Move { x, y } if x.is_finite() && y.is_finite() => {
                 self.send(Cmd::Move(x.clamp(-2000.0, 2000.0), y.clamp(-2000.0, 2000.0))).await
             }
@@ -1328,6 +1429,11 @@ impl Hub {
                     }
                 }
                 self.show(game).await;
+            }
+            Msg::OpenSettings { what } => {
+                let g =
+                    Game { id: "settings".into(), name: what.name().into(), open: what.open(), ..Default::default() };
+                self.open_installed(g).await;
             }
             Msg::OpenInstalled { id } => {
                 let game = self.game(&id).ok_or("That game isn't here any more")?;
