@@ -64,6 +64,7 @@
     <input type="file" id="files" accept="image/*,video/*,audio/*" multiple hidden>
     <ul id="phone-files"></ul>
     <button class="wide" id="stop-phone" hidden>Stop</button>
+    <h2>Games</h2><div id="games"></div>
     <div id="live" hidden><h2>Live TV</h2><input id="find-channel" placeholder="Find a channel" aria-label="Find a channel"><ul id="channels"></ul></div>
     <h2 id="videos-title" hidden>Your videos</h2>
     <ul id="videos"></ul>
@@ -94,6 +95,7 @@
       <label>Clock after (minutes)<input name="idle" type="number" min="0" max="240" inputmode="numeric"></label>
       <button>Save</button>
     </form>
+    <label class="pick">Home screen<select id="look"><option value="tv">TV</option><option value="console">Console</option></select></label>
     <h2>Sounds</h2>
     <label class="switch">Phone<input type="checkbox" id="phone-sounds"></label>
     <label class="switch">TV<input type="checkbox" id="tv-sounds"></label>
@@ -121,9 +123,29 @@
     <button data-tab="queue"><i data-i="queue_music"></i>Queue</button>
   </nav>
 </div>
+<button class="wide" id="rejoin" hidden><i data-i="sports_esports"></i>Controller</button>
+<div id="play" hidden>
+  <div id="ask"><h1></h1><button class="wide" id="join">Join</button><button id="not-now">Not now</button></div>
+  <div id="drive" hidden>
+    <div id="steer">
+      <svg id="wheel" viewBox="0 0 200 200" aria-hidden="true"><defs>
+        <linearGradient id="rim" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#4b4e53"/><stop offset=".4" stop-color="#232528"/><stop offset="1" stop-color="#0f1011"/></linearGradient>
+        <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9bdc3"/><stop offset=".5" stop-color="#7b7f86"/><stop offset="1" stop-color="#54575d"/></linearGradient></defs>
+        <path d="M24 88h152l-8 24-50 8-8 62H90l-8-62-50-8z" fill="url(#metal)" stroke="#17181a" stroke-width="2"/>
+        <circle cx="100" cy="100" r="84" fill="none" stroke="#070708" stroke-width="27"/><circle cx="100" cy="100" r="84" fill="none" stroke="url(#rim)" stroke-width="24"/>
+        <circle cx="100" cy="100" r="93" fill="none" stroke="#ffffff30" stroke-width="1.5"/><circle cx="100" cy="100" r="76" fill="none" stroke="#0009" stroke-width="2" stroke-dasharray="3 5"/>
+        <path d="M94 5h12v23H94z" id="top-mark"/><circle cx="100" cy="102" r="27" fill="#1b1d20" stroke="#0a0a0b" stroke-width="2"/><circle cx="100" cy="101" r="25" fill="none" stroke="#ffffff26" stroke-width="1.2"/></svg>
+      <div id="stick" hidden><i></i></div>
+    </div>
+    <div id="dash"><b></b><span></span><div><button class="cap" id="swap" aria-label="Wheel or joystick"><i data-i="joystick"></i></button><button class="cap" id="quit" aria-label="Leave"><i data-i="add"></i></button></div></div>
+    <div id="pedals"><button id="brake" aria-label="Brake"></button><button id="gas" aria-label="Gas"></button></div>
+  </div>
+</div>
 <div id="toast" role="status"></div>
 <script src="/icons.js"></script>
 <script src="/brands.js"></script>
+<script src="/games.js"></script>
 <script src="/remote.js"></script>
+<script src="/pad.js"></script>
 </body>
 </html>

@@ -40,7 +40,8 @@ function connect() {
     }
     if (m.ev === 'error') toast(m.text);
     if (m.ev === 'read') sendPiece(m);
-    if (m.ev === 'state') { store.set(m.role, token); const back = !greeted; greeted = true; S = m; wait = 500; render(); if (back && m.role === 'host') offer(); }
+    if (m.ev === 'seat' || m.ev === 'feel') padSays(m);
+    if (m.ev === 'state') { store.set(m.role, token); const back = !greeted; greeted = true; S = m; wait = 500; render(); drawPad(back); if (back && m.role === 'host') offer(); }
   };
   ws.onclose = () => {
     if (denied) return;
@@ -398,6 +399,8 @@ $('#add-app').onsubmit = (e) => {
   if (send({ t: 'add_app', name: f.name.value, url: f.url.value })) e.target.reset();
 };
 $('#new-code').onclick = () => { if (confirm('Sign out every guest and make a new code?') && send({ t: 'new_guest_code' })) toast('New code is on the TV'); };
+$('#look').onchange = () => send({ t: 'look', how: $('#look').value });
+$('#games').replaceChildren(...GAMES.map((g) => { const b = btn('', g.name, () => send({ t: 'open_game', id: g.id })); b.style.backgroundImage = `url(/games/${g.id}.jpg)`; b.append(el('b', '', g.name)); return b; }));
 $('#autostart').onchange = () => { if (send({ t: 'autostart', how: $('#autostart').value })) toast('Saved'); };
 $('#rescan').onclick = () => { if (send({ t: 'rescan' })) toast('Looking'); };
 
@@ -423,6 +426,7 @@ function render() {
     : at === 'phone' ? (S.phone.find((f) => f.id === S.screen.id) || {}).name || 'From a phone'
     : at === 'live' ? (S.channel && S.channel.name) || 'Live TV'
     : at === 'cast' ? (S.cast && S.cast.title) || 'Casting'
+    : at === 'game' ? (GAMES.find((g) => g.id === S.game) || {}).name || 'Game'
     : at === 'queue' ? title || 'Queue' : 'Home';
 
   const media = ['video', 'phone', 'cast', 'queue'].includes(at) && S.progress && S.progress[1] > 0;
@@ -435,7 +439,7 @@ function render() {
     li.append(d, btn('Cancel', `Cancel ${text}`, () => send({ t: 'cancel_say', id }))); return li;
   }));
   $('#video-keys').hidden = at !== 'video';
-  $('#pp').hidden = ['home', 'ambient', 'sleep'].includes(at);
+  $('#pp').hidden = ['home', 'ambient', 'sleep', 'game'].includes(at);
   if (changed('apps', S.apps)) {
     $('#apps').replaceChildren(...S.apps.map((a) => { const b = btn('', '', () => { if (send({ t: 'open_app', id: a.id })) tab('remote'); }); paintBrand(b, a); return b; }));
 
@@ -468,6 +472,7 @@ function render() {
       li.append(b); return li;
     }) : []));
   }
+  if (changed('look', S.look)) $('#look').value = S.look;
   if (changed('sounds', S.sounds)) $('#tv-sounds').checked = S.sounds;
   if (changed('autostart', S.autostart)) $('#autostart').value = S.autostart;
   if (changed('settings', [S.name, S.accent, S.idle_minutes])) {
