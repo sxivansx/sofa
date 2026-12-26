@@ -400,7 +400,35 @@ $('#add-app').onsubmit = (e) => {
 };
 $('#new-code').onclick = () => { if (confirm('Sign out every guest and make a new code?') && send({ t: 'new_guest_code' })) toast('New code is on the TV'); };
 $('#look').onchange = () => send({ t: 'look', how: $('#look').value });
-$('#games').replaceChildren(...GAMES.map((g) => { const b = btn('', g.name, () => send({ t: 'open_game', id: g.id })); b.style.backgroundImage = `url(/games/${g.id}.jpg)`; b.append(el('b', '', g.name)); return b; }));
+let programs = [];
+const gameArt = {};
+function drawGames() {
+  $('#games').replaceChildren(...S.installed.map((g) => {
+    const b = btn('', g.name, () => { if (send({ t: 'open_installed', id: g.id })) tab('remote'); }); b.append(el('b', '', g.name));
+    if (g.art) paintGame(b, g.id);
+    return b;
+  }), ...GAMES.map((g) => { const b = btn('', g.name, () => send({ t: 'open_game', id: g.id })); b.style.backgroundImage = `url(/games/${g.id}.jpg)`; b.append(el('b', '', g.name)); return b; }));
+  $('#my-games').replaceChildren(...S.installed.map((g) => { const li = el('li'), d = el('div'); d.append(el('b', '', g.name)); li.append(d, btn('Remove', `Remove ${g.name}`, () => send({ t: 'remove_game', id: g.id }))); return li; }));
+}
+async function paintGame(b, id) {
+  try {
+    if (!gameArt[id]) { const r = await fetch(`/installed/${id}?tile`, { headers: { 'x-sofa': token } }); if (!r.ok) return; gameArt[id] = URL.createObjectURL(await r.blob()); }
+    b.style.backgroundImage = `url(${gameArt[id]})`;
+  } catch { /* it keeps its name */ }
+}
+function drawPrograms() {
+  const q = $('#find-program').value.trim().toLowerCase();
+  $('#programs').replaceChildren(...programs.filter((p) => p.name.toLowerCase().includes(q)).slice(0, 40).map((p) => {
+    const li = el('li'), d = el('div'); d.append(el('b', '', p.name));
+    li.append(d, btn('Add', `Add ${p.name}`, () => { if (send({ t: 'add_game', id: p.id })) { programs = programs.filter((x) => x !== p); drawPrograms(); toast(`${p.name} added`); } }));
+    return li;
+  }));
+}
+$('#more-games').onclick = async () => {
+  try { programs = await (await fetch('/programs', { headers: { 'x-sofa': token } })).json(); } catch { return toast('Try that again'); }
+  $('#more-games').hidden = true; $('#find-program').hidden = false; $('#find-program').focus(); drawPrograms();
+};
+$('#find-program').oninput = () => drawPrograms();
 $('#autostart').onchange = () => { if (send({ t: 'autostart', how: $('#autostart').value })) toast('Saved'); };
 $('#rescan').onclick = () => { if (send({ t: 'rescan' })) toast('Looking'); };
 
@@ -421,7 +449,7 @@ function render() {
   if (guest) { $('#status').textContent = S.name ? `${S.name}'s TV` : 'Add something to the TV'; return; }
 
   const at = S.screen.at, title = S.now && S.now.title;
-  $('#status').textContent = at === 'app' ? S.screen.name : at === 'sleep' ? 'Asleep'
+  $('#status').textContent = at === 'app' || at === 'program' ? S.screen.name : at === 'sleep' ? 'Asleep'
     : at === 'video' ? (S.videos.find((v) => v.id === S.screen.id) || {}).title || 'Video'
     : at === 'phone' ? (S.phone.find((f) => f.id === S.screen.id) || {}).name || 'From a phone'
     : at === 'live' ? (S.channel && S.channel.name) || 'Live TV'
@@ -439,7 +467,7 @@ function render() {
     li.append(d, btn('Cancel', `Cancel ${text}`, () => send({ t: 'cancel_say', id }))); return li;
   }));
   $('#video-keys').hidden = at !== 'video';
-  $('#pp').hidden = ['home', 'ambient', 'sleep', 'game'].includes(at);
+  $('#pp').hidden = ['home', 'ambient', 'sleep', 'game', 'program'].includes(at);
   if (changed('apps', S.apps)) {
     $('#apps').replaceChildren(...S.apps.map((a) => { const b = btn('', '', () => { if (send({ t: 'open_app', id: a.id })) tab('remote'); }); paintBrand(b, a); return b; }));
 
@@ -472,6 +500,7 @@ function render() {
       li.append(b); return li;
     }) : []));
   }
+  if (changed('installed', S.installed)) drawGames();
   if (changed('look', S.look)) $('#look').value = S.look;
   if (changed('sounds', S.sounds)) $('#tv-sounds').checked = S.sounds;
   if (changed('autostart', S.autostart)) $('#autostart').value = S.autostart;
