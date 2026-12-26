@@ -342,6 +342,8 @@ struct State {
     getting: VecDeque<String>,
     /// How far the first of them is, out of 100, once that is known.
     got: Option<u8>,
+    /// Sofa has just started and asks which home screen to show.
+    choosing: bool,
     field: Option<Field>,
     /// Counts what was opened, so an old watcher knows it is out of date.
     opened: u64,
@@ -420,6 +422,7 @@ impl Hub {
             programs: vec![],
             getting: VecDeque::new(),
             got: None,
+            choosing: true,
             field: None,
             opened: 0,
         };
@@ -528,6 +531,11 @@ impl Hub {
     }
 
     fn changed(&self) {
+        {
+            // Opening something is an answer too.
+            let mut s = self.state.lock().unwrap();
+            s.choosing &= s.screen == Screen::Home;
+        }
         let _ = self.events.send(None);
     }
 
@@ -621,6 +629,7 @@ impl Hub {
         v["shows"] = json!(s.shows.0);
         v["autostart"] = json!(s.config.autostart);
         v["sounds"] = json!(s.config.sounds);
+        v["choosing"] = json!(s.choosing && s.config.paired && s.screen == Screen::Home);
         v["look"] = json!(s.config.look);
         v["weather"] = json!(s.weather);
         v["city"] = json!(s.config.place.name);
@@ -1235,7 +1244,10 @@ impl Hub {
             }
             Msg::Scroll { y } if y.is_finite() => self.send(Cmd::Scroll(y.clamp(-3000.0, 3000.0))).await,
             Msg::Scroll { .. } => {}
-            Msg::Home => self.show(Screen::Home).await,
+            Msg::Home => {
+                self.state.lock().unwrap().choosing = false;
+                self.show(Screen::Home).await;
+            }
             Msg::Volume { v } if matches!(self.state.lock().unwrap().screen, Screen::Program { .. }) => {
                 let how = match v.as_str() {
                     "up" => volume::Turn::Up,
@@ -1417,7 +1429,10 @@ impl Hub {
                 self.edit_config(|c| c.autostart = how);
             }
             Msg::Sounds { on } => self.edit_config(|c| c.sounds = on),
-            Msg::Look { how } => self.edit_config(|c| c.look = how),
+            Msg::Look { how } => {
+                self.state.lock().unwrap().choosing = false;
+                self.edit_config(|c| c.look = how);
+            }
             Msg::OpenGame { id } => {
                 if !GAMES.contains(&id.as_str()) {
                     return Err("That game isn't here".into());

@@ -4,7 +4,7 @@ const token = location.hash.slice(1);
 let S = null, ws = null;
 let focus = { row: 0, cols: {}, top: -1 };
 let ambient = false, lastKey = Date.now();
-let pairing = false;
+let pairing = false, choice = '';
 
 // ---------- connection ----------
 const send = (m) => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
@@ -129,7 +129,8 @@ function rows() {
   const games = { key: 'games', title: 'Games', items: S.installed.map((g) => ({ name: g.name, installed: g.id, has: g.art, kind: g.from, color: '#2b3038', go: { t: 'open_installed', id: g.id } })) };
   const free = { key: 'free', title: 'Get games', items: S.free.map((g) => ({ name: g.name, free: g.id, has: g.art, busy: g.busy, kind: g.busy ? 'Downloading' : g.kind, color: '#2b3038', go: { t: 'get_game', id: g.id } })) };
   out.push({ key: 'setup', title: 'Settings', items: [['wifi', 'Wi-Fi', 'wifi'], ['bluetooth', 'Bluetooth', 'bluetooth'], ['display', 'Display', 'desktop_windows'], ['sound', 'Sound', 'volume_up']]
-    .map(([what, name, i]) => ({ name, color: '#26292e', icon: icon(i), go: { t: 'open_settings', what } })) });
+    .map(([what, name, i]) => ({ name, color: '#26292e', icon: icon(i), go: { t: 'open_settings', what } }))
+    .concat(S.look === 'console' ? { name: 'TV look', color: '#26292e', icon: icon('live_tv'), go: { t: 'look', how: 'tv' } } : { name: 'Console look', color: '#26292e', icon: icon('sports_esports'), go: { t: 'look', how: 'console' } }) });
   const play = [games, free].filter((r) => r.items.length);
   // A console opens on its games.
   if (S.look === 'console') out.unshift(...play); else out.splice(out.findIndex((r) => r.key === 'queue') + 1, 0, ...play);
@@ -291,6 +292,23 @@ function place() {
   drawTop();
   $('#pair').classList.toggle('on', pairing || !S.paired);
 }
+// Which home screen, asked once each time Sofa starts. The last one is ready to go.
+function drawChoose() {
+  $('#choose').classList.toggle('on', S.choosing);
+  if (!S.choosing) { choice = ''; return; }
+  choice ||= S.look;
+  document.querySelectorAll('#choose button').forEach((b) => b.classList.toggle('on', b.dataset.look === choice));
+}
+function chooseKey(k) {
+  const was = choice;
+  if (k === 'ArrowLeft') choice = 'tv';
+  if (k === 'ArrowRight') choice = 'console';
+  if (k === 'Enter') send({ t: 'look', how: choice });
+  if (k === 'Escape') send({ t: 'look', how: S.look });
+  sound(k === 'Enter' ? 'pick' : k === 'Escape' ? 'back' : was === choice ? 'stop' : 'move');
+  drawChoose();
+}
+document.querySelectorAll('#choose button').forEach((b) => (b.onclick = () => { choice = b.dataset.look; chooseKey('Enter'); }));
 // The bar along the top jumps to a row.
 const tabs = () => S.look === 'console' ? [...grid.map((r, row) => ({ name: r.title, row })), { name: 'Phone', icon: 'settings_remote', pair: true }] : [
   { name: 'Home', row: 0 },
@@ -308,6 +326,7 @@ function drawTop() {
   }));
 }
 function homeKey(k) {
+  if (S.choosing) return chooseKey(k);
   if (pairing) { pairing = false; sound('back'); place(); return; }
   const r = grid[focus.row], c = col(), was = JSON.stringify(focus);
   if (focus.top >= 0) {
@@ -638,7 +657,7 @@ function render() {
     document.querySelectorAll('.guest-qr').forEach((q) => (q.innerHTML = S.guest_qr));
     if (game) game.code(S.guest_qr);
   }
-  loadChannels(); loadShows(); drawHome(); syncQueue(); syncVideo(); syncGame(); syncProgram(); tick(); takeStills();
+  loadChannels(); loadShows(); drawHome(); drawChoose(); syncQueue(); syncVideo(); syncGame(); syncProgram(); tick(); takeStills();
 }
 addEventListener('keydown', (e) => {
   if (!S || e.ctrlKey || e.metaKey || e.altKey) return;

@@ -182,3 +182,10 @@ html { background: #0e0f11; } body { animation: wake .45s ease-out; }
 [data-look=console] #hero h1 { font-size: 5.4rem; font-weight: 700; letter-spacing: -.03em; }
 [data-look=console] #go { display: inline-block; margin-top: 1.8rem; padding: 1rem 4.2rem; border-radius: 3rem; background: #f2f3f5; color: #17181a; font-size: 1.5rem; font-weight: 500; }
 [data-look=console] #pair { left: auto; width: 40rem; }
+
+/* Which home screen, when Sofa starts. */
+#choose { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; gap: 3rem; background: #0e0f11; opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s; }
+#choose.on { opacity: 1; visibility: visible; }
+#choose button { all: unset; box-sizing: border-box; width: 25rem; aspect-ratio: 16/11; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.4rem; font-size: 2rem; font-weight: 500; color: #9a9ea6; background: #1d1f23; border-radius: 1.2rem; transition: transform .25s cubic-bezier(.2, .9, .3, 1), background .25s, color .25s; }
+#choose button .i { width: 7rem; height: 7rem; fill: currentColor; }
+#choose button.on { color: #fff; background: #2c2f35; transform: scale(1.07); box-shadow: 0 0 0 .22rem #0e0f11, 0 0 0 .45rem #fff; }

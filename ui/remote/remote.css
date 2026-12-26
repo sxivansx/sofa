@@ -246,3 +246,8 @@ section .search .clear, section .search .clear:active { background: none !import
 #typing .keys { display: flex; gap: 10px; }
 #typing .keys button { flex: 1; }
 #typing .keys button:disabled { opacity: .4; }
+
+#pick-look { display: flex; gap: 12px; margin-bottom: 14px; }
+#pick-look[hidden] { display: none; }
+#pick-look button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 10px; height: 58px; }
+#pick-look svg { width: 24px; height: 24px; }

@@ -430,6 +430,7 @@ $('#add-app').onsubmit = (e) => {
 };
 $('#new-code').onclick = () => { if (confirm('Sign out every guest and make a new code?') && send({ t: 'new_guest_code' })) toast('New code is on the TV'); };
 $('#look').onchange = () => send({ t: 'look', how: $('#look').value });
+$$('#pick-look button').forEach((b) => (b.onclick = () => send({ t: 'look', how: b.dataset.l })));
 let programs = [];
 const gameArt = {};
 function drawGames() {
@@ -551,6 +552,7 @@ function render() {
   if (changed('installed', [S.installed, S.free])) drawGames();
   if (changed('field', S.field)) drawField();
   if (changed('got', [S.got, S.free])) drawGot();
+  $('#pick-look').hidden = !S.choosing;
   if (changed('look', S.look)) $('#look').value = S.look;
   if (changed('sounds', S.sounds)) $('#tv-sounds').checked = S.sounds;
   if (changed('autostart', S.autostart)) $('#autostart').value = S.autostart;
