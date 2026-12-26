@@ -211,6 +211,12 @@ try {
   await check("so does the TV", () => run(tv, "[...document.querySelectorAll('.row h3')].some((h) => h.textContent === 'New on streaming')"));
   me.send({ t: "autostart", how: "ask" }); await check("the start option is kept", () => me.state.autostart === "ask");
   me.send({ t: "sounds", on: false }); await check("TV sounds can be turned off", () => me.state.sounds === false); me.send({ t: "sounds", on: true });
+  const pair = (body: string, app = "app") => fetch(`http://127.0.0.1:${port}/pair`, { method: "POST", headers: { "x-sofa": app }, body });
+  await check("a phone can tell this is a TV", async () => (await (await fetch(`http://127.0.0.1:${port}/hello`)).text()) === "sofa-tv");
+  await check("pairing is for the app only", async () => (await pair("", "")).status === 403); await pair("");
+  await check("the TV shows a code for a new phone", () => run(tv, "/^\\d{4}$/.test($('#code p').textContent) && $('#code').classList.contains('on')")); await shot(tv, "tv-code");
+  await check("the right digits pair it, once", async () => { const c = await run(tv, "$('#code p').textContent"); return (await (await pair(c)).text()) === HOST && (await pair(c)).status === 403; });
+  await check("and the code goes away", () => run(tv, "!$('#code').classList.contains('on')"));
   const type = (sel: string, text: string) => run(ph, `(()=>{const i=document.querySelector('${sel} input'); i.value=${JSON.stringify(text)}; i.dispatchEvent(new Event('input'));})()`);
   await type("#link", "lo"); await check("typing on the phone suggests searches", () => run(ph, "[...document.querySelectorAll('#results .hints b')].map((b) => b.textContent).join() === 'lofi,lofi rain' && $('#browse').hidden"));
   await run(ph, "document.querySelector('#results .hints .row').click()"); await check("a search lists shows, then videos", () => run(ph, "[...document.querySelectorAll('#results .row b')].map((b) => b.textContent).join() === 'Lofi Nights,Song 1,Song 2'")); await check("and fits", fits); await shot(ph, "phone-search");
