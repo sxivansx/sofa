@@ -545,7 +545,13 @@ function syncProgram() {
   $('#program h1').textContent = S.screen.name;
 }
 // Someone brought Sofa back by hand, so it should be of use.
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S && S.screen.at === 'program') send({ t: 'home' }); });
+// The window can blink while it is being put away, which isn't someone coming back.
+let away = 0;
+document.addEventListener('visibilitychange', () => {
+  const out = S && S.screen.at === 'program';
+  if (document.hidden) away = out ? Date.now() : 0;
+  else if (out && away && Date.now() - away > 1000) send({ t: 'home' });
+});
 
 // ---------- clock and photos ----------
 let photo = -1, face = 0;
